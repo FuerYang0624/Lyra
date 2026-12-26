@@ -34,9 +34,9 @@
     function peek(key) { return get(key) && entries.get(key).value; }
     return {read,get,peek,delete:key=>entries.delete(key),clear:()=>entries.clear()};
   }
-  function canPrefetch() {
+  function canPrefetch(background=false) {
     const net = navigator.connection;
-    return !document.hidden && navigator.onLine !== false && !net?.saveData &&
+    return (!document.hidden || background===true) && navigator.onLine !== false && !net?.saveData &&
       !['slow-2g','2g'].includes(net?.effectiveType) &&
       !matchMedia('(prefers-reduced-data: reduce)').matches;
   }
@@ -74,7 +74,7 @@
   // No player methods, stream URLs or audio elements enter this work queue.
   // Active work keeps its slot when the user skips so rapid skips cannot
   // multiply the number of background requests.
-  function prefetcher({mobile, artwork, lyrics, comments, ready}) {
+  function prefetcher({mobile, artwork, lyrics, comments, ready, backgroundPlayback}) {
     const covers = memo(64, 900000, Boolean);
     async function sleeve(track, current) {
       const url = mobile ? track.cover_url || await phoneArtwork(track) : artwork(track);
@@ -101,25 +101,37 @@
       while (active < (mobile ? 1 : 2)) {
         const job = lanes.queue.shift() || lanes.chart.shift();
         if (!job) break;
-        if (!canPrefetch() || !ready() || !job.current()) continue;
+        if (!canPrefetch(!job.chart && backgroundPlayback?.()) || !ready() || !job.current()) continue;
         active++;
         Promise.resolve().then(()=>{ if (job.current()) return job.load(job.track,job.current); })
           .catch(()=>{}).finally(()=>{ active--; pump(); });
       }
     }
-    function schedule(list, index, {chart=false, loop=false, current=()=>true, artworkOnly=false}={}) {
+    function schedule(list, index, {chart=false, loop=false, current=()=>true, artworkOnly=false, depth=2}={}) {
       const lane = chart ? 'chart' : 'queue';
       const pending = lanes[lane] = [];
-      if (!canPrefetch() || !list[index]) return;
+      if (!canPrefetch(!chart && backgroundPlayback?.()) || !list[index]) return;
       const seen = new Set();
-      const actions = chart ? [sleeve, lyrics, comments] : artworkOnly ? [sleeve] : [comments, sleeve, lyrics];
-      for (const delta of (chart ? [0,1,-1,2,-2] : [1,2,-1,-2])) {
+      const offsets = chart ? [0,1,-1,2,-2] : [...Array.from({length:depth},(_,i)=>i+1),-1,-2];
+      const targets = [];
+      for (const delta of offsets) {
         const n = loop ? (index+delta+list.length)%list.length : index+delta;
         const track = list[n];
         if (!track?.song_name || seen.has(track) || (!chart && n===index)) continue;
         seen.add(track);
-        for (const load of actions) {
-          pending.push({load,track,current:()=>lanes[lane]===pending && list[n]===track && current()});
+        targets.push({track,chart,current:()=>lanes[lane]===pending && list[n]===track && current()});
+      }
+      if (chart || artworkOnly) {
+        for (const target of targets) {
+          for (const load of (chart ? [sleeve,lyrics,comments] : [sleeve])) pending.push({...target,load});
+        }
+      } else {
+        // Start the next two timelines together. Keep speculative reviews
+        // and artwork behind the text the player will need on a quick skip.
+        for (let i=0; i<targets.length; i+=2) {
+          const pair = targets.slice(i,i+2);
+          for (const load of [lyrics,comments,sleeve])
+            for (const target of pair) pending.push({...target,load});
         }
       }
       pump();

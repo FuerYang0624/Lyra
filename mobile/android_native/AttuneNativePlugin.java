@@ -69,6 +69,18 @@ public class AttuneNativePlugin extends Plugin {
     private FloatingLyrics lyricsOverlay;
 
     @PluginMethod
+    public void setLauncherIcon(PluginCall call) {
+        try {
+            boolean changed = LauncherIcons.apply(getContext(), call.getString("id", ""));
+            JSObject result = new JSObject();
+            result.put("changed", changed);
+            call.resolve(result);
+        } catch (Exception failure) {
+            call.reject("系统未能切换桌面图标", failure);
+        }
+    }
+
+    @PluginMethod
     public void moveToBackground(PluginCall call) {
         if (getActivity() != null) {
             getActivity().runOnUiThread(() -> getActivity().moveTaskToBack(true));
@@ -708,9 +720,32 @@ public class AttuneNativePlugin extends Plugin {
     public void warmAudioPrefix(PluginCall call) {
         if (getBridge().getWebViewClient() instanceof AttuneAudioClient) {
             AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
-            client.prefixes.warm(call.getString("ticket", ""), call.getString("url", ""));
+            client.prefixes.warm(call.getString("ticket", ""), call.getString("url", ""), prefix -> {
+                JSObject status = new JSObject();
+                status.put("bytes", prefix == null ? 0 : prefix.size);
+                if (prefix != null) {
+                    status.put("url", prefix.url);
+                    status.put("ttlMs", Math.max(0L, (prefix.until - System.nanoTime()) / 1000000L));
+                }
+                call.resolve(status);
+            });
+        } else call.resolve();
+    }
+
+    @PluginMethod
+    public void audioPrefixStatus(PluginCall call) {
+        // Local snapshot only. A missing ticket must never fall through to
+        // probeAudioUrl(), which may create a real network connection.
+        if (!(getBridge().getWebViewClient() instanceof AttuneAudioClient)) {
+            call.resolve();
+            return;
         }
-        call.resolve();
+        AttuneAudioClient client = (AttuneAudioClient) getBridge().getWebViewClient();
+        AudioPrefixCache.Prefix p = client.prefixes.find(call.getString("ticket", ""),
+                call.getString("url", ""), false);
+        JSObject status = new JSObject();
+        status.put("bytes", p == null ? 0 : p.size);
+        call.resolve(status);
     }
 
     @PluginMethod
@@ -1070,12 +1105,12 @@ public class AttuneNativePlugin extends Plugin {
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.14");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.15");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "3.6.14");
-            ret.put("versionCode", 30614);
+            ret.put("versionName", "3.6.15");
+            ret.put("versionCode", 30615);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1097,7 +1132,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.14");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.15");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

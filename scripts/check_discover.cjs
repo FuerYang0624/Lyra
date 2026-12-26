@@ -53,6 +53,8 @@ async function checkSwipes(p) {
   await right(cover);
   await section('rec');
   await left(cover);
+  await section('rec');
+  await p.click('[data-dsec=songs]');
   await section('songs');
   await left(await mid('#chartTabs'));
   await section('songs');
@@ -61,13 +63,19 @@ async function checkSwipes(p) {
   await section('songs');
   assert.ok(await p.evaluate(()=>$('#viewDiscover').scrollTop>0),'native vertical scroll');
   await left(400);
+  await section('songs');
+  await p.click('[data-dsec=plaza]');
   await section('plaza');
   await left(await mid('#mobPlazaPlatTabs'));
   assert.ok(await p.evaluate(()=>$('#mobPlazaPlatTabs').scrollLeft>0),'playlist strip');
   await p.emulateMedia({reducedMotion:'reduce'});
   await right(await mid('#mobPublicPlazaGrid button'));
+  await section('plaza');
+  await p.click('[data-dsec=songs]');
   await section('songs');
   await right(360);
+  await section('songs');
+  await p.click('[data-dsec=rec]');
   await section('rec');
   assert.ok(await p.evaluate(()=>!window.played && activeTab==='discover' && !$('#plDetailSheet').classList.contains('open')));
   await p.fill('#searchInput','保留文字');
@@ -76,16 +84,20 @@ async function checkSwipes(p) {
   await p.press('#searchInput','Enter');
   await p.waitForSelector('#searchList li');
   await left(370);
+  await section('songs');
+  await p.click('[data-dsec=plaza]');
   await section('plaza');
   assert.match(await p.textContent('#mobPlazaQueryText'),/保留文字/);
   await right(360);
+  await section('plaza');
+  await p.click('[data-dsec=songs]');
   await section('songs');
   assert.equal(await p.inputValue('#searchInput'),'保留文字');
   await p.evaluate(()=>window.__attuneHandleBack());
   await section('rec');
   await p.emulateMedia({reducedMotion:'no-preference'});
   await cdp.detach();
-  console.log('PASS discovery swipe, cancelled/edge gestures, scrolling, search and back');
+  console.log('PASS tap-only Discover tabs, scrolling, no accidental swipe navigation, search and back');
 }
 
 (async()=>{

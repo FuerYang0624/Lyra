@@ -21,30 +21,54 @@ html[data-theme=dark] {color-scheme:dark}
 body[data-active-tab=player] #tabbar .stb-play-ring {
   background:var(--accent); color:var(--on-accent); box-shadow:none;
 }
-.spg-body {overscroll-behavior:contain}
-.spg-body > * {flex-shrink:0}
-#settingsOverlay .spg-body {gap:10px;padding-inline:14px}
-#settingsOverlay .card, #settingsOverlay .nav-entry-card {
-  background:var(--panel); border:1px solid var(--line); border-radius:18px;
-  padding:12px 15px;
+/* Keep a continuous background from the directory through each destination. */
+.spg-head {border:0;padding-inline:max(10px,var(--native-side,0px))}
+.spg-head h2 {font-size:18px;letter-spacing:.02em;outline:none}
+.spg-head .fo-icon-btn {width:44px;height:44px}
+.spg-head .sf {width:23px;height:23px}
+.spg-body {
+  display:block;overscroll-behavior:contain;
+  max-width:660px;padding:2px max(var(--gutter),var(--native-side,0px)) calc(var(--safe-b) + 24px);
 }
-#settingsOverlay .card-head {align-items:center;margin-bottom:7px;gap:8px}
-#settingsOverlay .card-head h2, .pref-fold > summary {font-size:15px;font-weight:620}
+#settingsIndex h3 {
+  margin:15px 0 4px;color:var(--muted);font-weight:540;letter-spacing:.08em;font-size:13px;
+}
+#settingsIndex button + h3 {margin-top:30px}
+#settingsIndex button {
+  position:relative;display:flex;align-items:center;gap:13px;width:100%;
+  min-height:clamp(56px,8vh,68px);padding:8px 3px 8px 0;text-align:left;
+  font-weight:510;line-height:1.45;font-size:clamp(15px,4.3vw,17px);
+  touch-action:manipulation;
+}
+#settingsIndex button + button::before {
+  content:"";position:absolute;top:0;left:35px;right:0;height:1px;background:var(--line);
+}
+#settingsIndex button::after {
+  content:"";width:7px;height:7px;flex:none;border:solid var(--muted);opacity:.78;
+  border-width:1.5px 1.5px 0 0;transform:rotate(45deg);
+}
+#settingsIndex .sf {width:22px;height:22px;stroke-width:1.65;color:var(--accent)}
+#settingsIndex small {
+  margin-left:auto;color:var(--muted);font-size:13px;font-weight:400;font-variant-numeric:tabular-nums;
+}
+#settingsOverlay .card-head {align-items:center;margin-bottom:10px;gap:8px}
+#settingsOverlay .card-head h2, .pref-fold > summary {font-size:15px;font-weight:600}
 #settingsOverlay .card-head small {text-align:right}
 #settingsOverlay .card-head h2 {flex:none}
-#settingsOverlay .btn-sm {min-height:35px;flex:none;white-space:nowrap}
-#settingsOverlay .nec-icon {background:var(--accent-soft)}
-#settingsOverlay .set-row {line-height:1.45}
-#settingsOverlay .set-row strong {font-weight:530;font-size:14px}
-#settingsOverlay .set-row small {font-size:12px}
-#settingsOverlay #playbackTestCard .set-row {padding:0}
-#settingsOverlay #mobileAudioSettings,#settingsOverlay .net-test {padding-block:6px}
-#settingsOverlay #mobileAudioSettings .set-row {border-top:1px solid var(--line)}
-#mobileAudioSettings summary small {font-weight:400;font-size:12px;color:var(--muted);margin-left:auto}
-#mobileAudioSettings .seg-mini button {min-height:35px}
+#settingsOverlay .btn-sm {min-height:40px;flex:none;white-space:nowrap}
+#settingsOverlay .set-row {line-height:1.5;padding-block:16px}
+#settingsOverlay .set-row strong {font-weight:540;font-size:15px}
+#settingsOverlay .set-row small {font-size:12.5px}
+#settingsOverlay #playbackTestCard .set-row {padding-top:10px}
+#playbackTestCard:not([hidden]) + .net-test {border-top:1px solid var(--line)}
+#settingsOverlay #mobileAudioSettings .set-row:not(:first-child):not(:last-child) {
+  flex-direction:column;align-items:stretch;gap:11px;
+}
+#mobileAudioSettings .seg-mini {padding:3px;border:none;border-radius:13px}
+#settingsOverlay #mobileAudioSettings .seg-mini button {flex:1;min-height:39px;font-size:14px;border-radius:10px}
 #mobileAudioSettings [data-mpq=hires].active {color:var(--on-accent);background:var(--accent)}
 #settingsOverlay .net-test summary,.pref-fold > summary {
-  display:flex;align-items:center;gap:10px;list-style:none;min-height:45px;cursor:pointer;touch-action:manipulation;
+  display:flex;align-items:center;gap:10px;list-style:none;min-height:54px;cursor:pointer;touch-action:manipulation;
 }
 #settingsOverlay summary::-webkit-details-marker {display:none}
 #settingsOverlay .net-test summary::after,.pref-fold > summary::after {
@@ -52,10 +76,33 @@ body[data-active-tab=player] #tabbar .stb-play-ring {
   transform:rotate(45deg);margin:-4px 4px 0 auto;
 }
 #settingsOverlay .net-test[open] summary::after,.pref-fold[open] > summary::after {transform:rotate(225deg);margin-top:3px}
-#mobileAudioSettings summary::after {margin-left:2px}
-#lyricAppearance {border-top:1px solid var(--line);margin-bottom:-5px}
-#lyricAppearance > summary {font-weight:500;font-size:14px}
-#settingsOverlay .phone-palette .card-head {margin-bottom:13px}
+#lyricAppearance {border-top:1px solid var(--line)}
+#lyricAppearance > summary {font-weight:540;font-size:15px}
+#settingsOverlay .phone-palette .card-head {margin:10px 0 16px}
+#mobIconCard {margin-top:26px;border-top:1px solid var(--line)}
+#mobIconCard > summary {padding:18px 0}
+#mobIconGrid {margin:0;border:none;padding:0}
+#mobIconGrid .card-head {margin-top:0}
+.about-heading {display:grid;justify-items:center;gap:6px;margin:24px 0 30px}
+.about-heading img {border-radius:23%;margin-bottom:6px}
+.about-heading strong {font-size:20px;letter-spacing:.02em;font-weight:600}
+.about-heading small {font-size:13px;color:var(--muted)}
+#syncSubOverlay .card {padding:14px 0 22px;border:none;border-radius:0;background:none}
+#syncSubOverlay .card + .card {padding-top:24px;border-top:1px solid var(--line)}
+#syncSubOverlay .card-head {gap:12px;align-items:center}
+#syncSubOverlay .btn-sm {min-height:40px}
+@media (max-width:360px) {
+  #settingsIndex button {gap:10px}
+  #settingsIndex button + button::before {left:32px}
+  #settingsIndex small {font-size:12px}
+  #syncSubOverlay .card-head {flex-wrap:wrap;gap:4px}
+  #syncSubOverlay .handoff-grid {grid-template-columns:1fr}
+}
+@media (max-height:480px) {
+  #settingsIndex h3 {margin-top:2px}
+  #settingsIndex button {min-height:48px}
+  #settingsIndex button + h3 {margin-top:16px}
+}
 .tone-tabs {display:flex;gap:1px;border-radius:13px;background:var(--surface-2);padding:3px}
 .tone-tabs button {font-size:13px;min-height:34px;padding:0 clamp(9px,3vw,15px);border-radius:10px;color:var(--muted)}
 .tone-tabs button[aria-pressed=true] {color:var(--text);background:var(--panel);font-weight:600;box-shadow:0 1px 3px #0001}
@@ -79,8 +126,6 @@ body[data-active-tab=player] #tabbar .stb-play-ring {
 }
 @media (min-width:615px) { .phone-swatches {grid-template-columns:repeat(6,minmax(0,1fr))} }
 @media (max-width:349px) {
-  #settingsOverlay .spg-body {padding-inline:9px}
-  #settingsOverlay .card {padding-inline:11px}
   .phone-swatches {gap:7px}
   .tone-tabs button {padding-inline:8px}
 }

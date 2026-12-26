@@ -51,6 +51,8 @@ function bridge(){
       async probeAudioUrl(){return {ok:true,codec:'mp3',bitrateKbps:320,totalBytes:8000000};},
     },
     CapacitorHttp:{async request({url}){
+      if (events.slow && url.includes('/api/search/get/web'))
+        return {status:200,data:{result:{songs:[{id:812,name:'Test 1',artists:[{name:'Lab'}],duration:200000}]}}};
       const id=new URL(url).searchParams.get('mid');
       if (!id) return {status:404};
       events.lookups.push(id);
@@ -79,29 +81,50 @@ async function recovery(){
   mobPlayQual='high';
   await playAt(0,false);
   await tick(300);
-  check(paused && events.warm.join()==='0' && !store.history.length,'quiet launch preloads selected song without starting playback');
+  check(paused && events.warm.join()==='0,2,3,4' && !store.history.length,'quiet launch primes the selected song and four successors without starting playback');
   await playAt(0,true);
   await tick(725);
-  check(events.lookups.join()==='0,1,2' && events.warm.join()==='0,2','the second track prepares first when the next address stalls');
+  check(events.lookups.join()==='0,1,2,3,4' && events.warm.join()==='0,2,3,4','the remaining three prepare first when the next address stalls');
   events.unblock();
   await tick(60);
-  check(events.warm.join()==='0,2,1','slow first track eventually ready');
+  check(events.warm.join()==='0,2,3,4,1','slow first track eventually ready');
   online=false;
   window.dispatchEvent(new Event('offline'));
   await playAt(3,true);
-  check(paused && $('#playbackReason').textContent.includes('离线') && events.lookups.length===3,'no network wait while offline');
+  check(paused && $('#playbackReason').textContent.includes('离线') && events.lookups.length===5,'no network wait while offline');
   online=true;
   window.dispatchEvent(new Event('online'));
   window.dispatchEvent(new Event('online'));
   await tick(360);
-  check(!paused && qIdx===3 && $('#playbackNotice').hidden && events.lookups.join()==='0,1,2,3','one reconnect, no skip');
+  check(!paused && qIdx===3 && $('#playbackNotice').hidden && events.lookups.filter(i=>i==='3').length===2,'one reconnect, no skip');
   online=false;
+  const previous=events.lookups.filter(i=>i==='4').length;
   await playAt(4,true);
   online=true;
   window.dispatchEvent(new Event('online'));
   await playAt(0,false);
   await tick(390);
-  check(paused && qIdx===0 && !events.lookups.includes('4'),'stale reconnect must not take over');
+  check(paused && qIdx===0 && !currentStream && events.lookups.filter(i=>i==='4').length===previous+1 &&
+    nextAddresses.some(s=>s.track.qqMid==='4'),'one speculative lookup only, stale reconnect must not take over');
+  discardNextAudio();
+  // The address service remains blocked even while another matching
+  // catalogue can supply the same recording. No foreground tap required.
+  events.slow=true;
+  const start=events.lookups.length;
+  await playAt(0,true);
+  await tick(1550);
+  const first=nextAddresses.find(s=>s.track.qqMid==='1');
+  check(first?.stream?.recording?.neteaseId==='812' && first.ticket.prefixId,
+    'backup validated and cached before primary timeout');
+  const prefix=first.ticket.prefixId;
+  events.unblock();
+  await tick(80);
+  prepareNextAddress();
+  check(first.ticket.prefixId===prefix && first.ticket.prefixUrl===(first.stream.effectiveUrl || first.stream.url) &&
+    events.lookups.slice(start).filter(id=>id==='1').length===1,
+    'late primary cannot replace a working prefix or cause a second lookup');
+  await playAt(1,true);
+  check(currentStream?.prefixId===prefix,'next playback uses the backup prepared while the primary was blocked');
   discardNextAudio();
   const rows=Array.from({length:500},(_,i)=>({song_name:'Track '+i,singers:'Demo',id:'t'+i}));
   const list=$('#plDetailList');

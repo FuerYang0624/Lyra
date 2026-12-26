@@ -89,12 +89,12 @@ async function exercise() {
   const browser = await chromium.launch({channel:'chrome', args:['--disable-background-networking']});
   try {
     const page = await launchApp(browser, 'mobile/www');
-    await page.evaluate(()=>{openSettingsOverlay(); $('#lyricAppearance').open=true; $('[data-mlrc-mode=triple]').click();});
+    await page.evaluate(()=>{openSettingsOverlay('lyrics'); $('#lyricAppearance').open=true; $('[data-mlrc-mode=triple]').click();});
     for (const width of [320,360,393,420]) {
       await page.setViewportSize({width,height:768});
       await page.evaluate(()=>{
         const card=$('#mobDeskLrcCard');
-        check(card.scrollWidth<=card.clientWidth+1, 'settings within card');
+        check(card.offsetWidth && card.scrollWidth<=card.clientWidth+1, 'settings within card');
         for (const locked of [true,false]) {
           $('#mobDeskLrcLock').click();
           const label=$('#mobDeskLrcLockLbl');

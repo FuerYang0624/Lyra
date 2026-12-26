@@ -2,7 +2,7 @@
 
 [Project home](../README_EN.md) · [Release notes](RELEASE.md) · [中文](GUIDE.md)
 
-This guide covers **Attune 3.6.14**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
+This guide covers **Attune 3.6.15**. See the [project home](../README_EN.md) for installation and the [mobile guide](../mobile/MOBILE_GUIDE.md) for Android instructions in Chinese.
 
 ## Start with your music
 
@@ -12,16 +12,16 @@ This guide covers **Attune 3.6.14**. See the [project home](../README_EN.md) for
 
 | Desktop key | Action | Phone gesture | Action |
 | --- | --- | --- | --- |
-| <kbd>/</kbd> | Focus search | Swipe right | Go from Player to Discover |
+| <kbd>/</kbd> | Focus search | Swipe right | Return from comments to lyrics, then to the player |
 | <kbd>Space</kbd> | Play or pause | Swipe left | Open lyrics, then comments |
 | <kbd>H</kbd> | Toggle favorite | Swipe up | Next track |
 | <kbd>?</kbd> | Show shortcuts | Swipe down | Previous track |
 
-Use the tabs at the bottom of the Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Swipe left for Songs, then Playlists. Swipe right to return. Switch between songs (歌曲) and playlists (歌单) while searching. Swipe right from comments to return to lyrics, then to the player. Settings are in My Library.
+Use the tabs at the bottom of the Android app to move between Discover (发现), Player (播放) and My Library (我的). Discover opens with recommendations. Tap the tabs to switch between Recommendations, Songs and Playlists. Horizontal gestures in Discover scroll filters without changing tabs. Switch between songs (歌曲) and playlists (歌单) while searching. Swipe right from comments to return to lyrics, then to the player. A further swipe stays there. Tap Discover in the bottom bar to explore. Settings are in My Library.
 
-In Discover or My Library, tap the song title at the bottom to return to the player. The player has Previous, Play/Pause and Next controls. Swipe with one finger on the cover or an empty area, away from buttons and the seek bar. Tap the subtitles icon and grant overlay permission to display lyrics above other apps. The car layout is available under My Library → Settings (我的 → 设置).
+In Discover or My Library, tap the song title at the bottom to return to the player. The player has Previous, Play/Pause and Next controls. Swipe with one finger on the cover or an empty area, away from buttons and the seek bar. Tap the subtitles icon and grant overlay permission to display lyrics above other apps. The car layout is available under My Library → Settings → Playback and downloads (我的 → 设置 → 播放与下载).
 
-On Android, run 我的 → 设置 → 播放自检 to test the local decoder and playback clock with a silent sample. Tap floating lyrics to edit spacing, color and sync. Locking passes taps through to the app below. Use the small lock at the edge to unlock.
+On Android, run 我的 → 设置 → 网络与自检 → 播放自检 to test the local decoder and playback clock with a silent sample. Tap floating lyrics to edit spacing, color and sync. Locking passes taps through to the app below. Use the small lock at the edge to unlock.
 
 ## Finding settings
 
@@ -44,13 +44,17 @@ Installed clients resume the previous track by default. First launch uses recomm
 
 The locate button prioritizes the original playlist and falls back to the queue when the source is ambiguous. Temporary imports restore a window of up to 60 tracks.
 
-In the native macOS, Windows and Linux apps, choose 偏好设置 → 桌面歌词 → 行数与排布 → 三行上移 to emphasize the current line between its neighbors. Hover over the floating lyrics to change alignment and line count. Scroll to adjust type size, or hold Shift while scrolling to change line spacing. Spacing ranges from −16 to 64 pt, with a minimum based on the visible shapes of the letters. Open the sliders to adjust the previous and next lines independently for size and opacity. On Android, select 三行 to show all three lines.
+Use **换词** in the sidebar or full-screen player to pick a lyric version. Matching is automatic by default. Press <kbd>Shift</kbd> + <kbd>L</kbd> to cycle through available versions. Hold <kbd>Shift</kbd> and click the line you hear as it starts to align the timing. Double-click to seek to that line. The app remembers your choice for each recording and keeps a separate offset for each version. Choose **自动匹配** to resume automatic selection or **重置** to reset the current offset.
+
+On macOS, Windows and Linux, unlock the floating lyrics to drag them into a corner, onto another display or partly offscreen. Attune remembers where you release them and restores that position at launch. To bring them back into view, choose 偏好设置 → 桌面歌词 → 重置位置. Some Linux desktop environments restrict window positioning.
+
+Choose 偏好设置 → 桌面歌词 → 行数与排布 → 三行上移 to emphasize the current line between its neighbors. Hover over the floating lyrics to change alignment and line count. Scroll to adjust type size, or hold Shift while scrolling to change line spacing. Spacing ranges from −16 to 64 pt, with a minimum based on the visible shapes of the letters. Open the sliders to adjust the previous and next lines independently for size and opacity. On Android, select 三行 to show all three lines.
 
 Scroll over the volume slider or seek bar to change volume by 3% or skip five seconds. On macOS the quality menu shows the default output connection and its nominal sample rate separately from the file format.
 
 ### Checking for updates
 
-Choose 偏好设置 → 快捷键与更新 → 检查更新 on desktop or 我的 → 设置 → 版本更新与关于 → 检查更新 on Android. Automatic checks run at startup, periodically, and when you reconnect or return to the app. You can turn off desktop checks with 自动检查 under 关于.
+Choose 偏好设置 → 快捷键与更新 → 检查更新 on desktop or 我的 → 设置 → 更新与关于 → 检查更新 on Android. Automatic checks run at startup, periodically, and when you reconnect or return to the app. You can turn off desktop checks with 自动检查 under 关于.
 
 In the update prompt, × dismisses the reminder for now. 跳过此版本 skips just this release. A manual check can still bring it back. If a check fails, retry later or visit [Releases](https://github.com/FuerYang0624/Attune/releases/latest).
 
@@ -100,7 +104,7 @@ The gallery includes [18 offline photos](../attune/web/photos/catalog.json) and 
 - **Online search** sends your query to the selected providers, which can include Wallhaven, Wikimedia Commons and Openverse. Some Chinese names are looked up on Wikidata to find the English name. Originals must measure at least 1920 × 1080 in either orientation, up to 40 megapixels and 12 MiB. The 4K+ filter requires at least 3840 × 2160.
 - **Image rights** remain with their respective owners. The open collection includes images marked public domain, CC0, CC BY or CC BY-SA. Check the source record for permission before downloading, setting a personal wallpaper or sharing an image.
 
-The name 知音 comes from the story of Boya, whose friend Ziqi heard mountains and flowing water in his music. The [江上明月 icon collection](../design/icons/README.md) includes the default 雨过天青 design and 19 alternatives. Change icons under 偏好设置 → 主题与界面 → 应用图标. The Mac app updates the Dock icon. On mobile, 应用内图标 changes the in-app symbol only.
+The name 知音 comes from the story of Boya, whose friend Ziqi heard mountains and flowing water in his music. The [江上明月 icon collection](../design/icons/README.md) includes the default 雨过天青 design and 19 alternatives. Change icons under 偏好设置 → 主题与界面 → 应用图标. The Mac app updates the Dock icon. In the Android app, 我的 → 设置 → 外观与图标 → 应用图标 updates the launcher icon too. Some launchers refresh after a short delay. In the browser the setting applies only inside the app.
 
 ## Search, discovery and handoff
 
@@ -135,13 +139,13 @@ Each entry shows the song title, original text, author, time you liked it and or
 
 **Missing recommendations after installation?**
 
-Try 重试 on the player. On Android, 我的 → 设置 → 网络自检 uses a fixed public search to check each service individually. If every service fails, check the app’s network permissions. 播放自检 tests local decoding separately. Offline lists may come from the last successful refresh.
+Try 重试 on the player. On Android, 我的 → 设置 → 网络与自检 uses a fixed public search to check each service individually. If every service fails, check the app’s network permissions. 播放自检 tests local decoding separately. Offline lists may come from the last successful refresh.
 
 **Why does Hi-Res sound similar to 极高?**
 
 1. Click the quality label on the left of the desktop player bar, or tap the label on the phone player. Compare the active file with your online preference (优先). Changing the preference leaves local files intact. 音源探测 describes a preliminary check. 播放流 describes the delivered stream and takes precedence if they differ. 当前低于所选档位 means this stream falls below your selected tier.
 2. Check the format, bit depth and sample rate. A verified lossless stream qualifies for Hi-Res at **24 bits and 48 kHz** or higher. 待确认 indicates missing evidence. 约 marks an estimate. Desktop details also identify provider claims (来源标注) and transcoding (转码). When a quality switch returns the same URL or FLAC audio identifier, or no version matches, the player explains why it kept the original stream. To try another source, click the service name on the right of the desktop player bar.
-3. Compare the same recording at matched loudness. On desktop, select 恢复原速 · 关闭均衡器和频谱联动 to return to normal speed and disable EQ and live spectrum processing. If prompted, change tracks or sources to return to system playback. The Mac app shows the output connection and sample rate separately. Use 打开音频 MIDI 设置 to check the device settings. Bluetooth may compress audio again, so try wired headphones or a compatible USB device for comparison.
+3. Compare the same recording at matched loudness. On desktop, select 恢复原速 · 关闭音效与频谱联动 to return to normal speed and disable EQ, clarity processing and the live spectrum. If prompted, change tracks or sources to return to system playback. The Mac app shows the output connection and sample rate separately. Use 打开音频 MIDI 设置 to check the device settings. Bluetooth may compress audio again, so try wired headphones or a compatible USB device for comparison.
 
 4. Select 只在当前版本内切换 to keep the same service and track ID. 本曲切换记录 shows the requested tiers, formats and outcomes until the next track or manual source change. It cannot guarantee the same master. Matching URLs or header prefixes are inconclusive. FLAC identifiers use the audio checksum declared in STREAMINFO.
 5. For verified lossless audio, the Mac app can offer 匹配音源 on compatible built-in, USB and HDMI outputs. Use normal speed and leave the app mixer first. Confirming changes the system output rate for other apps as well. It stays in effect after quitting. Restore it manually in Audio MIDI Setup. Matching rates alone cannot guarantee bit-perfect output.

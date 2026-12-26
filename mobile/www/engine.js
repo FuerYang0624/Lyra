@@ -372,23 +372,27 @@
     const request = url => httpJson(url, {
       headers:{Referer:'https://y.qq.com/'}, ua:UA_DESKTOP, timeout:3200, publicLookup:true,
     });
+    // A provider can return a non-empty array of placeholders. Don't
+    // let that response cancel a usable result from a second endpoint.
+    const usableRows = data => requireRows(data).filter(s =>
+      String(s?.songmid || s?.mid || '').trim() && cleanHtml(s.songname || s.name || s.title));
     const search = () => request(
       `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${query}&p=${page}&n=${limit}&format=json`
-    ).then(d => requireRows(d?.data?.song?.list));
+    ).then(d => usableRows(d?.data?.song?.list));
     let fallback;
     const suggestions = () => request(
       `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${query}&format=json`
     ).then(d => {
-      fallback = requireRows(d?.data?.song?.itemlist).slice(0,limit);
+      fallback = usableRows(d?.data?.song?.itemlist).slice(0,limit);
       return fallback;
     });
     // The suggestion endpoint has no pagination. Do not repeat page 1
     // indefinitely when scrolling through full search results.
-    const direct = () => page === 1 ? firstBatch(search,suggestions,260) : search();
+    const direct = () => page === 1 ? firstBatch(search,suggestions,120) : search();
     const secondary = () => httpJson(
       `https://api.vkeys.cn/v2/music/tencent?word=${query}&page=${page}&num=${limit}`,
       { ua: UA_DESKTOP, timeout: 3200 }
-    ).then(d => requireRows(d?.data).map(v => ({mid:v.mid,id:v.id,name:v.song,singer:v.singer,cover:v.cover,albumname:v.album,interval:trackSeconds({duration:v.time,duration_sec:v.time})})));
+    ).then(d => usableRows(requireRows(d?.data).filter(Boolean).map(v => ({mid:v.mid,id:v.id,name:v.song,singer:v.singer,cover:v.cover,albumname:v.album,interval:trackSeconds({duration:v.time,duration_sec:v.time})}))));
     const list = officialOnly ? await direct() : await firstBatch(direct,secondary,900);
     if (status) status.fallback = list===fallback;
     return list.map(s => {
@@ -1884,6 +1888,7 @@
   }
 
   async function fetchNetEaseLyrics(track) {
+    track=mobileRecording(track);
     const dur = Number(track.duration_sec) || 0;
     const source = channelKey(track.source);
     const fits = lrc => {
@@ -2083,6 +2088,7 @@
   // A queued lookup can become the visible song before both sites finish.
   // Publish the first useful bucket without serialising the two networks.
   async function fetchAllComments(track, {background=false, onPartial}={}) {
+    track=mobileRecording(track);
     const empty = (platform_id,platform_label) => ({ok:false,platform_id,platform_label,total:0,hot:[],latest:[]});
     const buckets = [empty('netease','网易云'), empty('qq','QQ音乐')];
     let settled = 0, closed = false;
@@ -2114,6 +2120,46 @@
         { id: 'qq', label: 'QQ音乐', total: qq.total || 0, hot_count: (qq.hot || []).length },
       ],
     };
+  }
+
+  // Desktop records use Client:identifier. Keep the library id stable across
+  // round trips, but restore native lookup fields for old queues and handoffs.
+  // Never use an exported stream URL, token or a title as a provider id.
+  const desktopSources = new Map([
+    ['QQMusicClient', ['qq','QQ音乐']],
+    ['NeteaseMusicClient', ['netease_direct','网易云']],
+    ['KugouMusicClient', ['kugou','酷狗']],
+    ['KuwoMusicClient', ['kuwo','酷我']],
+    ['MiguMusicClient', ['migu','咪咕']],
+  ]);
+  function mobileRecording(track) {
+    if (!track || track.localUri) return track;
+    const [prefix, suffix] = String(track.track_id || track.id || '').split(/:(.*)/s);
+    const client = track.source_id || prefix;
+    const pair = desktopSources.get(client);
+    if (!pair) return track;
+    const [source, sourceLabel] = pair;
+    const existing = channelKey(track.source);
+    if (mainChannels.includes(existing) && (existing!==source || streamIdentity(track,existing))) return track;
+    const id = String(track.identifier || (prefix === client && suffix) || '').trim();
+    const numeric = /^\d{1,20}$/;
+    const hash = /^[a-f0-9]{32}$/i;
+    const row = {...track,source,sourceLabel};
+    if (source==='qq' && /^[a-z0-9]{1,32}$/i.test(id)) {
+      if (numeric.test(id)) row.qqSongId=id;
+      else row.qqMid=id;
+    } else if (source==='netease_direct' && numeric.test(id)) row.neteaseId=id;
+    else if (source==='kuwo' && /^(?:MUSIC_)?\d{1,20}$/.test(id)) row.rid=id.replace(/^MUSIC_/,'');
+    else if (source==='kugou' && hash.test(id)) {
+      row.kugouHash=id;
+      const variants=track.kugou_variants;
+      if (variants && (!variants.FileHash || variants.FileHash.toLowerCase?.()===id.toLowerCase())) {
+        if (hash.test(variants.HQFileHash)) row.kugou320Hash=variants.HQFileHash;
+        if (hash.test(variants.SQFileHash)) row.kugouSqHash=variants.SQFileHash;
+      }
+    } else if (source==='migu' && numeric.test(id) && track.miguCopyrightId) row.miguContentId=id;
+    else return track;
+    return row;
   }
 
   // ---------------- 3-Way Cross-Device Sync + LAN Auto-Discovery & Continuity Handoff ----------------
@@ -2161,7 +2207,7 @@
       const track={...t,id:t.id||t.track_id||key,track_id:t.track_id||t.id||key,
         song_name:title,singers,cover_url:t.cover_url||t.cover||''};
       for (const k of ['headers','cookies','download_url','_alts','lyric']) delete track[k];
-      return {key,track};
+      return {key,track:mobileRecording(track)};
     };
     const comments = new Map();
     for (const payload of [local,remote]) {
@@ -2513,17 +2559,16 @@
     return merged;
   }
 
-  function alternateLookup(track, signal) {
+  function alternateLookup(track, signal, onBatch) {
     const cleanSong = String(track.song_name || '').replace(/[\(\[（【][^)\]）】]*[\)\]）】]/g, '').trim() || track.song_name;
     const primaryArtist = String(track.singers || '').split(/[\/,&、，]/)[0].trim();
-    const q = `${cleanSong} ${primaryArtist}`.trim();
+    const q = primaryArtist && primaryArtist!=='未知艺人' ? `${cleanSong} ${primaryArtist}` : cleanSong;
     let found;
     const usable = new Promise(resolve => { found = resolve; });
     const lookup = unifiedSearch(q, 'all', results => {
-      if (!signal?.aborted && results.some(h => !h.is_preview &&
-          normClean(h.song_name) === normClean(track.song_name) &&
-          artistsCompatible(h.singers, track.singers) && versionTagOf(h) === versionTagOf(track) &&
-          (!track.duration_sec || !h.duration_sec || Math.abs(h.duration_sec - track.duration_sec) <= 10) &&
+      if (signal?.aborted) return;
+      if (onBatch) onBatch(results);
+      else if (results.some(h => sameRecording(track,h) &&
           streamIdentity(h,h.source) !== streamIdentity(track,track.source))) found(results);
     }).catch(() => []);
     // A matching title does not guarantee a playable URL. Keep the original
@@ -2533,6 +2578,7 @@
 
   async function findTrackAlternatives(track, signal) {
     if (!track?.song_name) return [];
+    track=mobileRecording(track);
     const {q, lookup, first} = alternateLookup(track, signal);
     const early = await first;
     const hits = early ? await withBudget(lookup,600,early) : await lookup;
@@ -2589,6 +2635,7 @@
   };
   const mainChannels = Object.keys(channels);
   function prepareAddress(track, quality, signal) {
+    track=mobileRecording(track);
     if (signal.aborted || track.is_preview || track.localUri) return null;
     const primary = channelKey(track.source);
     const key = streamIdentity(track,primary) ? primary : mainChannels.find(k=>streamIdentity(track,k));
@@ -2718,6 +2765,7 @@
   }
 
   async function resolvePlayable(track, opts = {}) {
+    track=mobileRecording(track);
     const expected = trackSeconds(track);
     if (expected && !track.duration_sec) track = {...track,duration_sec:expected};
     const quality = opts.quality || 'high';
@@ -2725,7 +2773,7 @@
     const job = new AbortController();
     const abort = () => job.abort();
     const started = Date.now();
-    const seen = new Set(opts.excludeIds || []);
+    const reserved = new Set(opts.excludeIds || []);
     const exact = Boolean(opts.exactSource);
     const distance = candidate => tierDistance(candidate.quality, quality);
     let fallback = null, unverified = null, clipped = false;
@@ -2743,7 +2791,7 @@
 
     async function tryTracks(tracks, keys) {
       const candidates = [];
-      const planned = new Set(seen);
+      const planned = new Set(reserved);
       for (const key of keys) {
         for (const t of tracks) {
           const id = streamIdentity(t, key);
@@ -2763,6 +2811,8 @@
         else { firstBySource.add(key); i++; }
       }
       candidates.push(...deferred);
+      candidates.length=Math.min(6,candidates.length);
+      for (const {key,t} of candidates) reserved.add(streamIdentity(t,key));
       // Stagger a second candidate only when a preferred provider stalls.
       // Never fan out an unbounded number of media requests on mobile data.
       let next = 0;
@@ -2770,9 +2820,8 @@
       const stop = () => group.abort();
       job.signal.addEventListener('abort', stop, {once:true});
       const attempt = async () => {
-        while (!group.signal.aborted && next < Math.min(6, candidates.length)) {
+        while (!group.signal.aborted && next < candidates.length) {
           const {key, t} = candidates[next++];
-          seen.add(streamIdentity(t, key));
           const request = new AbortController();
           const cancel = () => request.abort();
           group.signal.addEventListener('abort', cancel, {once:true});
@@ -2835,7 +2884,7 @@
         runNext();
         if (candidates.length > 1) {
           workers++;
-          const timer = setTimeout(runNext, 330);
+          const timer = setTimeout(runNext, 145);
           group.signal.addEventListener('abort', () => clearTimeout(timer), {once:true});
         }
         group.signal.addEventListener('abort', () => resolve(null), {once:true});
@@ -2854,27 +2903,52 @@
       const known = exact ? [track] : [track, ...(track._alts || [])];
       if (prepared && alternate) known.unshift(alternate);
       const preferred = tryTracks(known, keys);
-      // Resolve the first usable alternate while the original network is
-      // still trying, even for rows with only a single provider ID.
-      const tryMatches = async (hits, q) => {
-        if (job.signal.aborted || !remaining()) return null;
-        const choices = await rankAlternatives(track, job.signal, hits, q).catch(() => []);
-        if (job.signal.aborted || !remaining()) return null;
-        const originals = choices.filter(c => sameRecording(track,c));
-        return tryTracks(originals, main);
-      };
-      const alternatives = async () => {
-        if (!track.song_name || job.signal.aborted || !remaining()) return null;
-        const {q, lookup, first} = alternateLookup(track, job.signal);
-        const early = await first;
-        if (early) {
-          const stream = await tryMatches(early);
-          if (stream || job.signal.aborted || !remaining()) return stream;
+      // Consume matches as each catalogue answers. A slow first match must
+      // not hold later matches until the socket or the entire search expires.
+      // Reserve known ids up front, including the staggered second worker.
+      const alternatives = () => new Promise(resolve => {
+        if (!track.song_name || job.signal.aborted || !remaining()) return resolve(null);
+        const pending = [], queued = new Set();
+        let active = 0, complete = false, closed = false;
+        const finish = result => {
+          if (closed) return;
+          closed = true;
+          resolve(result);
+        };
+        job.signal.addEventListener('abort', () => finish(null), {once:true});
+        function pump() {
+          while (!closed && pending.length && active < 2 && remaining()) {
+            const item = pending.shift();
+            active++;
+            tryTracks([item],[channelKey(item.source)]).then(stream => {
+              if (stream) finish(stream);
+            }).catch(()=>{}).finally(() => { active--; pump(); });
+          }
+          if (!active && complete) finish(null);
         }
-        // The original deadline and seen IDs apply across both batches.
-        // Reserve the extra fallback search for the complete result only.
-        return tryMatches(await lookup, q);
-      };
+        function enqueue(rows) {
+          if (closed || job.signal.aborted) return;
+          const newRows=rows.flatMap(r=>r._alts || [r]).filter(r=>sameRecording(track,r));
+          newRows.sort((a,b)=>studioVersionScore(b,track.song_name,track.singers,expected) -
+                              studioVersionScore(a,track.song_name,track.singers,expected));
+          for (const r of newRows) {
+            const id=streamIdentity(r,r.source);
+            if (!id || reserved.has(id) || queued.has(id) || queued.size>=6) continue;
+            queued.add(id);
+            pending.push(r);
+          }
+          pump();
+        }
+        const {q,lookup}=alternateLookup(track,job.signal,enqueue);
+        lookup.then(async rows=>{
+          enqueue(rows);
+          // A blocked primary can itself be the only search hit. Count
+          // *new* usable ids, not rows, before deciding to stop looking.
+          if (!closed && !queued.size && remaining()>250 && !job.signal.aborted) {
+            enqueue(await withBudget(searchMiguDirect(q,3).catch(()=>[]),Math.min(2600,remaining()),[]));
+          }
+        }).catch(()=>{}).finally(()=>{complete=true; pump();});
+      });
       let selected = null;
       if (exact || opts.download) {
         selected = await preferred;
@@ -2882,7 +2956,7 @@
       } else {
         // A single unreachable provider is common on a cold cellular route.
         // Start catalogue matching before that provider's socket timeout.
-        const first = await withBudget(preferred, prepared ? 600 : 350, undefined);
+        const first = await withBudget(preferred, prepared && ticket.prefixId ? 260 : 160, undefined);
         if (first) selected = first;
         else if (!job.signal.aborted && remaining() && (!fallback || opts.matchTier || wantsLossless)) {
           const secondary = alternatives();
@@ -2894,7 +2968,7 @@
           // appears after the second search has already started.
           selected = await withBudget(opts.matchTier ? winner : Promise.race([winner,available]),remaining(),null);
           if (selected === undefined && fallback)
-            selected = await withBudget(winner,Math.min(2400,remaining()),null);
+            selected = await withBudget(winner,Math.min(1100,remaining()),null);
         } else selected = await preferred;
       }
       if (job.signal.aborted) throw new Error('已取消');
@@ -2958,7 +3032,7 @@
     return false;
   }
 
-  async function checkAppUpdate(currentVersion = '3.6.14') {
+  async function checkAppUpdate(currentVersion = '3.6.15') {
     const repo = 'FuerYang0624/Attune';
     const isAndroid = /android/i.test(navigator.userAgent || '');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -3083,6 +3157,7 @@
   }
 
   const exportedEngine = {
+    mobileRecording,
     checkConnectivity,
     neteaseCoverBatch,
     NETEASE_CHARTS,

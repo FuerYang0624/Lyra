@@ -396,7 +396,6 @@ const EQ_LABELS = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k
 const EQ_PRESETS = [
   { id: 'flat',      label: '原声平直', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
   { id: 'bass',      label: '重低音',   gains: [6, 5, 4, 2, 0, 0, 1, 2, 2, 1] },
-  { id: 'vocal',     label: '清晰人声', gains: [-2, -1, 0, 2, 4, 5, 4, 2, 1, 0] },
   { id: 'vinyl',     label: '黑胶温暖', gains: [3, 4, 2, 1, 0, -1, -1, -2, -3, -4] },
   { id: 'pop',       label: '流行现场', gains: [2, 1, 0, 1, 3, 3, 2, 2, 3, 2] },
   { id: 'classical', label: '古典厅堂', gains: [4, 3, 2, 1, -1, -1, 0, 2, 3, 4] },
@@ -487,7 +486,10 @@ let consecutiveErrors = 0;
 let lastVolume = 0.78;
 let prefetchTimer = null;
 let prefetchGeneration = 0;
-let prefetchLane = Promise.resolve();
+const QUEUE_LOOKAHEAD = 4;
+const DECODE_AHEAD = 2;
+const preparedAudio = new Map();
+let pendingWarmups = [], activeWarmups = 0;
 let queueListDirty = false;
 const resolvingStreams = new Map();
 let switchRequestId = 0, altRequestId = 0, failedRequestId = -1;
@@ -507,6 +509,16 @@ let eqGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 try {
   const savedEq = JSON.parse(localStorage.getItem('soundtrack_eq_gains') || 'null');
   if (Array.isArray(savedEq) && savedEq.length === 10) eqGains = savedEq.map(g => Math.max(-12, Math.min(12, Number(g) || 0)));
+  // Older versions stored only gains, without preset IDs. Migrate exactly
+  // the retired curve once, so later manual adjustments always survive.
+  if (!localStorage.getItem('attune_eq_presets_v2')) {
+    if (eqGains.join() === '-2,-1,0,2,4,5,4,2,1,0') {
+      eqGains.fill(0);
+      eqEnabled = false;
+      saveEqState();
+    }
+    localStorage.setItem('attune_eq_presets_v2','1');
+  }
 } catch {}
 let playbackSpeed = Number(localStorage.getItem('soundtrack_speed') || 1) || 1;
 let eqFilters = [];
@@ -542,9 +554,10 @@ let pendingDefaultPlName = '';
 /* ------------------------------------------------------------------ */
 /* initialization (Single-Round-Trip /api/bootstrap + Session Memory)  */
 /* ------------------------------------------------------------------ */
+const installedDesktop = IS_NATIVE_MAC ||
+  (location.hostname === '127.0.0.1' && new URLSearchParams(location.search).get('desktop') === '1');
 const launch = AttuneLaunch(audio,
-  () => !pendingSwitch && mediaTrack === currentTrack() ? mediaTrack : null,
-  IS_NATIVE_MAC || (location.hostname === '127.0.0.1' && new URLSearchParams(location.search).get('desktop') === '1'));
+  () => !pendingSwitch && mediaTrack === currentTrack() ? mediaTrack : null, installedDesktop);
 function saveSessionState() {
   try {
     const start = Math.max(0, queueIndex - 15);
@@ -2162,6 +2175,7 @@ function closeAllMenus() {
   if ($('#playQualPop')) $('#playQualPop').hidden = true;
   $('#npPlayQualBtn').setAttribute('aria-expanded', 'false');
   if ($('#lrcToolsPop')) $('#lrcToolsPop').hidden = true;
+  for (const btn of $$('.lyric-tools-btn')) btn.setAttribute('aria-expanded', 'false');
 }
 
 function positionMenu(menuEl, x, y) {
@@ -5767,17 +5781,6 @@ function syncDockColumnsUI(layoutOnly = false) {
   bind($('#dockResizer'),false);
 })();
 
-if ($('#lrcToolsBtn')) {
-  $('#lrcToolsBtn').onclick = (e) => {
-    e.stopPropagation();
-    const pop = $('#lrcToolsPop');
-    if (!pop) return;
-    const wasOpen = !pop.hidden;
-    closeAllMenus();
-    if (!wasOpen) pop.hidden = false;
-  };
-}
-if ($('#lrcToolsPop')) $('#lrcToolsPop').addEventListener('click', (e) => e.stopPropagation());
 // Right-Side Lyrics Panel Resizable Font Size (A- / A+)
 let sideLrcFontSize = Number(localStorage.getItem('attune_side_lrc_size') || 14.5);
 function applySideLrcFontSize(notify = false) {
@@ -5789,15 +5792,6 @@ function applySideLrcFontSize(notify = false) {
 applySideLrcFontSize(false);
 if ($('#sideLrcFontDown')) $('#sideLrcFontDown').onclick = () => { sideLrcFontSize -= 1; applySideLrcFontSize(true); };
 if ($('#sideLrcFontUp')) $('#sideLrcFontUp').onclick = () => { sideLrcFontSize += 1; applySideLrcFontSize(true); };
-if ($('#lyricOffsetReset')) {
-  $('#lyricOffsetReset').onclick = () => {
-    lyricOffset = 0;
-    const cur = currentTrack();
-    if (cur) saveLyricOffset(cur, 0);
-    syncLyric(getRealPlaybackTime(), true);
-    toast('歌词时间轴偏移已重置为 0.0s');
-  };
-}
 
 function setDock(open, tab = null) {
   if (!open) {
@@ -6357,7 +6351,7 @@ function requestComments(track, force=false, low=false, onPartial) {
 }
 
 let playingCommentsTimer;
-audio.addEventListener('playing',()=>{
+listenAudio('playing',()=>{
   clearTimeout(playingCommentsTimer);
   const item=currentTrack();
   if (!item || !AttuneTimeline.canPrefetch()) return;
@@ -6476,11 +6470,14 @@ function applyImmFont() {
   localStorage.setItem('soundtrack_imm_font', String(immFontSize));
 }
 function adjustLyricOffset(delta) {
+  const track = currentTrack();
+  if (!track || !lyricLines.length || !lyricIsTimed) return;
   lyricOffset = Math.round((lyricOffset + delta) * 10) / 10;
-  saveLyricOffset(currentTrack(), lyricOffset);
-  toast(`歌词时间轴：${lyricOffset >= 0 ? '+' : ''}${lyricOffset.toFixed(1)}s（已为本曲记住）`);
-  syncLyric(getRealPlaybackTime());
+  saveLyricOffset(track, lyricOffset);
+  syncLyricTools();
+  syncLyric(getRealPlaybackTime(), true);
   pushNativeLyric(true);
+  toast(lyricOffset ? `歌词已${lyricOffset > 0 ? '提前' : '延后'} ${Math.abs(lyricOffset).toFixed(1)} 秒` : '歌词偏移已重置');
 }
 
 let immIdleTimer = null;
@@ -6504,63 +6501,6 @@ function scheduleImmersiveAutoHide() {
         || $('#player').matches(':hover') || $('#immersiveTopbar').matches(':hover') || $('#immersiveTopbar').querySelector(':focus-visible')) return;
     setImmersiveHud(false, false);
   }, 2100);
-}
-
-/* Full-Screen Quick Lyric Sync Popover & Live 18-FX Switcher */
-if ($('#immLyricSyncBtn')) {
-  $('#immLyricSyncBtn').onclick = (e) => {
-    e.stopPropagation();
-    const pop = $('#immLyricPop');
-    if (!pop) return;
-    const wasOpen = !pop.hidden;
-    closeAllMenus();
-    if (!wasOpen) {
-      if ($('#immLyricSrcMeta')) {
-        $('#immLyricSrcMeta').textContent = lyricLines.length
-          ? `${lyricSourceLabel || '同步歌词'} · 偏移 ${lyricOffset >= 0 ? '+' : ''}${lyricOffset.toFixed(1)}s`
-          : '暂未匹配到同步歌词，可点击右上「多源重搜」';
-      }
-      if ($('#immLrcCycleAltBtn')) {
-        $('#immLrcCycleAltBtn').hidden = lyricAlts.length < 2;
-        $('#immLrcCycleAltBtn').textContent = `切换备用时间轴 (${lyricAltIdx + 1}/${lyricAlts.length})`;
-      }
-      pop.hidden = false;
-    }
-  };
-}
-if ($('#immLyricPop')) $('#immLyricPop').addEventListener('click', (e) => e.stopPropagation());
-if ($('#immLyricRetryBtn')) {
-  $('#immLyricRetryBtn').onclick = () => {
-    const cur = currentTrack();
-    if (!cur) return;
-    toast('正在并发检索 QQ / 网易云 / 酷狗 / LRCLIB 简体歌词…');
-    loadLyrics(cur, true);
-  };
-}
-if ($('#immLrcOffDown')) $('#immLrcOffDown').onclick = () => {
-  adjustLyricOffset(-0.5);
-  if ($('#immLyricSrcMeta')) $('#immLyricSrcMeta').textContent = `${lyricSourceLabel || '同步歌词'} · 偏移 ${lyricOffset >= 0 ? '+' : ''}${lyricOffset.toFixed(1)}s`;
-};
-if ($('#immLrcOffUp')) $('#immLrcOffUp').onclick = () => {
-  adjustLyricOffset(0.5);
-  if ($('#immLyricSrcMeta')) $('#immLyricSrcMeta').textContent = `${lyricSourceLabel || '同步歌词'} · 偏移 ${lyricOffset >= 0 ? '+' : ''}${lyricOffset.toFixed(1)}s`;
-};
-if ($('#immLrcOffReset')) $('#immLrcOffReset').onclick = () => {
-  lyricOffset = 0;
-  const cur = currentTrack();
-  if (cur) saveLyricOffset(cur, 0);
-  syncLyric(getRealPlaybackTime(), true);
-  if ($('#immLyricSrcMeta')) $('#immLyricSrcMeta').textContent = `${lyricSourceLabel || '同步歌词'} · 偏移 +0.0s`;
-  toast('歌词时间轴偏移已归零');
-};
-if ($('#immLrcCycleAltBtn')) {
-  $('#immLrcCycleAltBtn').onclick = () => {
-    if (lyricAlts.length < 2) return;
-    lyricAltIdx = (lyricAltIdx + 1) % lyricAlts.length;
-    const cand = lyricAlts[lyricAltIdx];
-    renderLyricCandidate(cand.lyric, cand.source);
-    toast(`已切换歌词版本：${cand.source}`);
-  };
 }
 
 if ($('#immFxPickerBtn')) {
@@ -7341,9 +7281,9 @@ function startQueueFromList(list, index, contextId = null, position = 0, origina
 }
 
 // Search and import can still be streaming results after playback starts.
-// Replan only when a newly arrived item can fill one of the next two slots.
+// Replan only when a newly arrived item can fill an upcoming slot.
 function appendQueuedTracks(tracks) {
-  const needsAhead = shuffleOn ? playQueue.length < 3 : playQueue.length - queueIndex <= 2;
+  const needsAhead = shuffleOn ? playQueue.length <= QUEUE_LOOKAHEAD : playQueue.length - queueIndex <= QUEUE_LOOKAHEAD;
   playQueue.push(...tracks.map(t => queuedTrack(t, queueOrigin)));
   if (needsAhead && !audio.paused) schedulePrefetchNext();
   renderQueue();
@@ -7599,6 +7539,7 @@ $('#clearQueueBtn').onclick = () => {
   launch.clear();
   try { localStorage.setItem('attune_queue_cleared','1'); } catch {}
   cancelStreamChange();
+  prunePreparedAudio([]);
   playQueue = []; queueIndex = -1; queueContextId = null; queueOrigin = null; isRoamMode = false;
   plannedShuffle = [];
   queuedNext = null;
@@ -7626,12 +7567,14 @@ function upcomingTracks() {
   const n = playQueue.length;
   if (n < 2 || !currentTrack()) return [];
   if (!shuffleOn) {
-    return [1,2].slice(0,n-1)
-      .map(delta => playQueue[repeatMode === 'all' ? (queueIndex+delta)%n : queueIndex+delta])
+    return Array.from({length:Math.min(QUEUE_LOOKAHEAD,n-1)}, (_,slot) => {
+      const index = queueIndex + slot + 1;
+      return playQueue[repeatMode === 'all' ? index%n : index];
+    })
       .filter(Boolean);
   }
   if (queuedNext && playQueue[queueIndex + 1] === queuedNext) plannedShuffle[0] = queuedNext;
-  while (plannedShuffle.length < Math.min(2,n-1)) {
+  while (plannedShuffle.length < Math.min(QUEUE_LOOKAHEAD,n-1)) {
     const excluded = [queueIndex, ...plannedShuffle.map(t => playQueue.indexOf(t))].sort((a,b)=>a-b);
     let i = Math.floor(Math.random() * (n-excluded.length));
     for (const skip of excluded) if (i >= skip) i++;
@@ -7690,21 +7633,32 @@ function playPrev() {
 const prefetchedLyrics = AttuneTimeline.memo(40, 900000, data => !!data?.lyric);
 function requestLyrics(track, seconds, {token=track.token, force=false, controller, low=false}={}) {
   const key = lyricCacheKey(track,seconds);
-  return prefetchedLyrics.read(key, () => {
+  return prefetchedLyrics.read(key, async () => {
     const params = {refresh:force?'1':'0', duration:String(Math.round(seconds))};
-    const url = token && !track.is_local
-      ? '/api/lyric/'+encodeURIComponent(token)+'?'+new URLSearchParams(params)
-      : '/api/lyric/lookup?'+new URLSearchParams({
-          song:track.song_name || '', artist:track.singers || '',
-          source_id:track.source_id || '', identifier:track.identifier || '',
-          local_path:track.local_path || '', ...params,
-        });
+    const lookup = '/api/lyric/lookup?'+new URLSearchParams({
+      song:track.song_name || '', artist:track.singers || '',
+      source_id:track.source_id || '', identifier:track.identifier || '',
+      local_path:track.local_path || '', ...params,
+    });
     controller?.signal.addEventListener('abort',()=>prefetchedLyrics.delete(key),{once:true});
-    return fetchMetadata(url,low,controller);
+    // A saved queue can outlive the server token. Identify the recording
+    // independently, even if audio re-resolution returns the very same ID.
+    if (token && !track.is_local && !track.needs_resolve) {
+      const url = '/api/lyric/'+encodeURIComponent(token)+'?'+new URLSearchParams(params);
+      const data = await fetchMetadata(url,low,controller);
+      if (!data.expired || controller?.signal.aborted) return data;
+    }
+    return fetchMetadata(lookup,low,controller);
   },force);
+}
+// A minimized native player can still be actively playing with desktop
+// lyrics on screen. A background browser or LAN tab stays idle as before.
+function backgroundPlayback() {
+  return installedDesktop && !!mediaTrack && mediaTrack === currentTrack() && !audio.paused;
 }
 const queueMetadata = AttuneTimeline.prefetcher({
   mobile:false, artwork:coverSrcFor,
+  backgroundPlayback,
   ready:()=>!pendingSwitch && !audio.seeking &&
     (audio.paused ? !resolvingStreams.size : audio.readyState>=3),
   // Reading a neighbouring song's .lrc may prompt for access to a mounted share.
@@ -7713,50 +7667,117 @@ const queueMetadata = AttuneTimeline.prefetcher({
   comments:t=>requestComments(t,false,true),
 });
 
-function stopQueuePrefetch() {
+// Preload only the existing same-origin player URL. The native media
+// element controls buffering and HTTP cache policy. No blob is copied,
+// concatenated, saved to disk by the app, or played speculatively.
+function releasePrepared(track, keep = false) {
+  const slot = preparedAudio.get(track);
+  if (!slot) return;
+  preparedAudio.delete(track);
+  clearTimeout(slot.timer);
+  slot.media.removeEventListener('error', slot.drop);
+  if (keep) return slot.media;
+  slot.media.removeAttribute('src');
+  slot.media.load();
+}
+
+function prunePreparedAudio(upcoming) {
+  for (const [track, slot] of preparedAudio) {
+    if (!upcoming.includes(track) || track.token !== slot.token || playQuality !== slot.tier)
+      releasePrepared(track);
+  }
+}
+
+function warmDecoder(track, tier) {
+  // Local files may be on removable drives. HLS invokes a separate decoder.
+  // An active EQ or spectrum tap must stay bound to its Web Audio source.
+  if (track.is_local || track.local_path || track.is_preview || track._retryStream ||
+      String(track.protocol).toUpperCase() === 'HLS' || track.quality_basis === 'transcoded' ||
+      !track.token || !canUseToken(track,tier) ||
+      wantsEq() || wantsSpectrum() || preparedAudio.has(track) || preparedAudio.size >= DECODE_AHEAD) return;
+  const media = document.createElement('audio');
+  const slot = {media, token:track.token, tier, started:performance.now()};
+  slot.drop = () => { if (preparedAudio.get(track) === slot) releasePrepared(track); };
+  preparedAudio.set(track,slot);
+  slot.timer = setTimeout(slot.drop, 15 * 60000);
+  media.addEventListener('error', slot.drop);
+  media.preload = 'auto';
+  media.crossOrigin = audio.crossOrigin;
+  media.src = '/api/stream/' + encodeURIComponent(slot.token);
+}
+
+function takePreparedAudio(track) {
+  const slot = preparedAudio.get(track);
+  if (!slot) return;
+  const {media, tier, token} = slot;
+  // Promote a fresh connection on a rapid skip, but never inherit an old
+  // stalled request that has not even delivered metadata.
+  const starting = media.networkState === HTMLMediaElement.NETWORK_LOADING &&
+    performance.now()-slot.started < 3000;
+  const ready = tier === playQuality && token === track.token && !audioCtx && !wantsEq() && !wantsSpectrum() &&
+    !chorusSamplerOn && !media.error && (media.readyState >= 1 || starting) && !media.seeking &&
+    !(track.duration_sec >= 90 && media.duration > 0 && media.duration <= 61);
+  return releasePrepared(track, ready);
+}
+
+function stopQueuePrefetch(event) {
   prefetchGeneration++;
   clearTimeout(prefetchTimer);
+  pendingWarmups = [];
   queueMetadata.cancel();
+  if (event?.type === 'offline' || event?.type === 'pagehide') prunePreparedAudio([]);
+  else if (event?.type === 'waiting' || event?.type === 'seeking') {
+    for (const [track, slot] of preparedAudio)
+      if (slot.media.readyState < 3) releasePrepared(track);
+  }
+}
+
+function pumpWarmups() {
+  // Two independent lookups keep a slow provider from holding up the second
+  // skip. The foreground can adopt a pending resolve but never queues here.
+  while (activeWarmups < 2 && pendingWarmups.length) {
+    const load = pendingWarmups.shift();
+    activeWarmups++;
+    load().catch(()=>{}).finally(()=>{ activeWarmups--; pumpWarmups(); });
+  }
 }
 
 function schedulePrefetchNext() {
   stopQueuePrefetch();
-  if (playQueue.length < 2 || repeatMode === 'one' || audio.paused || !AttuneTimeline.canPrefetch()) return;
+  if (playQueue.length < 2 || repeatMode === 'one' || !AttuneTimeline.canPrefetch(backgroundPlayback())) {
+    prunePreparedAudio([]);
+    return;
+  }
+  if (audio.paused) return;
   const list = playQueue, idx = queueIndex, generation = prefetchGeneration, tier = playQuality;
   const valid = () => generation === prefetchGeneration && list === playQueue &&
     idx === queueIndex && tier === playQuality && repeatMode !== 'one' &&
-    !pendingSwitch && !audio.paused && !audio.seeking && audio.readyState >= 3 && AttuneTimeline.canPrefetch();
+    !pendingSwitch && !audio.paused && !audio.seeking && audio.readyState >= 3 && AttuneTimeline.canPrefetch(backgroundPlayback());
   prefetchTimer = setTimeout(() => {
     if (!valid()) return;
     const ahead = upcomingTracks().slice();
-    // A slow source lookup must not block comments, lyrics or artwork.
-    if (shuffleOn) queueMetadata.schedule([currentTrack(), ...ahead],0,{current:valid});
-    else queueMetadata.schedule(list,idx,{loop:repeatMode==='all',current:valid});
+    prunePreparedAudio(ahead.slice(0,DECODE_AHEAD));
+    const options = {current:valid, depth:QUEUE_LOOKAHEAD};
+    if (shuffleOn) queueMetadata.schedule([currentTrack(), ...ahead],0,options);
+    else queueMetadata.schedule(list,idx,{...options,loop:repeatMode==='all'});
 
-    // Keep only one speculative resolution active across queue changes.
-    // The foreground can share its promise but never has to wait for this
-    // lane to drain. No audio element or media bytes are requested here.
-    async function warm(slot) {
-      const next = ahead[slot];
-      if (!next || !valid()) return;
-      if (!canUseToken(next,tier) && !next.local_path && !next.is_preview && !next._retryStream) {
-        const token = next.token;
-        try {
-          const result = await resolveStream(next,tier,false,false,true);
-          if (valid() && next.token === token && upcomingTracks()[slot] === next) {
-            Object.assign(next,result);
-          }
-        } catch { /* A failed speculative lookup never changes playback. */ }
+    ahead.forEach((track, slot) => {
+      if (track.is_local || track.local_path || track.is_preview || track._retryStream) return;
+      if (canUseToken(track,tier)) {
+        if (slot < DECODE_AHEAD) warmDecoder(track,tier);
+        return;
       }
-      if (slot === 0 && ahead[1] && valid()) {
-        prefetchTimer = setTimeout(() => enqueue(1), 1500);
-      }
-    }
-    function enqueue(slot) {
-      prefetchLane = prefetchLane.then(() => warm(slot)).catch(() => {});
-    }
-    enqueue(0);
-  }, 260);
+      pendingWarmups.push(async () => {
+        if (!valid()) return;
+        const token = track.token;
+        const result = await resolveStream(track,tier,false,false,true);
+        if (!valid() || track.token !== token || upcomingTracks()[slot] !== track) return;
+        Object.assign(track,result);
+        if (slot < DECODE_AHEAD) warmDecoder(track,tier);
+      });
+    });
+    pumpWarmups();
+  }, 120);
 }
 
 /* ------------------------------------------------------------------ */
@@ -7787,10 +7808,18 @@ function syncSpectrumTap() {
 // boundary, never restart or seek the playing song to bypass a mixer.
 function releaseIdleAudioGraph() {
   if (!audioCtx || wantsEq() || wantsSpectrum()) return;
+  replacePlaybackElement(document.createElement('audio'));
+  audioCtx.close().catch(() => {});
+  window.__attuneAnalyser = window.__lyraAnalyser = spectrumTap = null;
+  audioCtx = srcNode = eqTrim = null;
+  eqFilters = [];
+  filtering = false;
+}
+
+function replacePlaybackElement(next) {
   const old = audio;
-  const next = document.createElement('audio');
   next.id = old.id;
-  next.crossOrigin = old.crossOrigin;
+  if (next.crossOrigin !== old.crossOrigin) next.crossOrigin = old.crossOrigin;
   next.volume = old.volume;
   next.muted = old.muted;
   next.playbackRate = playbackSpeed;
@@ -7803,11 +7832,6 @@ function releaseIdleAudioGraph() {
   audio = next;
   old.removeAttribute('src');
   old.load();
-  audioCtx.close().catch(() => {});
-  window.__attuneAnalyser = window.__lyraAnalyser = spectrumTap = null;
-  audioCtx = srcNode = eqTrim = null;
-  eqFilters = [];
-  filtering = false;
 }
 
 // Adjacent bands can add up to considerably more than the highest slider.
@@ -7980,7 +8004,7 @@ function canUseToken(track, tier) {
   if (track.is_local) return true;
   if (!track.token || track.needs_resolve || (track._resolvedAt && Date.now() - track._resolvedAt > 30 * 60000)) return false;
   return track._manualSource || inferAltTier(track) === tier || (tier === 'lossless' && inferAltTier(track) === 'hires') ||
-    (track.requested_quality === tier && Date.now() - track._resolvedAt < 60000);
+    (track.requested_quality === tier && Date.now() - track._resolvedAt < 15 * 60000);
 }
 
 function resolveStream(track, tier, force = false, exact = false, low = false) {
@@ -8281,9 +8305,18 @@ async function playAtIndex(idx,position = 0) {
   prepareAudioOutput();
 
   mediaTrack = track;
-  audio.src = track.is_local
-    ? `/api/downloads/stream/${encodeURIComponent(track.local_path)}`
-    : `/api/stream/${track.token}`;
+  const prepared = position <= 0 && takePreparedAudio(track);
+  if (prepared) {
+    replacePlaybackElement(prepared);
+    // Metadata may have been delivered before the transfer. Reconcile
+    // duration, the actual stream format and lyrics without setting src again.
+    if (audio.readyState >= 1) playbackMetadataReady();
+  } else {
+    releasePrepared(track);
+    audio.src = track.is_local
+      ? `/api/downloads/stream/${encodeURIComponent(track.local_path)}`
+      : `/api/stream/${encodeURIComponent(track.token)}`;
+  }
   audio.playbackRate = playbackSpeed;
 
   updateMediaSession(track);
@@ -8565,6 +8598,7 @@ listenAudio('playing', () => {
 document.addEventListener('visibilitychange', schedulePrefetchNext);
 window.addEventListener('online', schedulePrefetchNext);
 window.addEventListener('offline', stopQueuePrefetch);
+window.addEventListener('pagehide', stopQueuePrefetch);
 listenAudio('waiting', stopQueuePrefetch);
 listenAudio('seeking', stopQueuePrefetch);
 listenAudio('play', () => { syncPlayIcon(true); });
@@ -8605,7 +8639,8 @@ function syncPlayIcon(playing) {
 }
 
 /* time, seek hover tooltip & volume */
-listenAudio('loadedmetadata', async () => {
+listenAudio('loadedmetadata', playbackMetadataReady);
+async function playbackMetadataReady() {
   const d = audio.duration;
   if (mediaTrack !== currentTrack()) return;
   let checked = false;
@@ -8640,7 +8675,7 @@ listenAudio('loadedmetadata', async () => {
   }
   if (!checked) readPlaybackFormat(cur);
   if (cur) alignLyricsToMedia(cur, d);
-});
+}
 listenAudio('durationchange', () => {
   if (!pendingSwitch && mediaTrack && mediaTrack === currentTrack() && audio.readyState >= 1)
     alignLyricsToMedia(mediaTrack, audio.duration);
@@ -8866,6 +8901,95 @@ let lyricLines = [];
 let lyricActive = -1;
 let lyricAlts = [];
 let lyricAltIdx = 0;
+let lyricManual = false;
+let lyricRetryTimer = 0;
+let lyricStatus = '';
+
+// Both buttons drive the same selection, offset and native overlay. Store a
+// short content fingerprint, never response order or the text itself.
+function lyricVersionId(lrc) {
+  let hash = 2166136261;
+  for (let i = 0; i < lrc.length; i++) hash = Math.imul(hash ^ lrc.charCodeAt(i), 16777619);
+  return lrc.length + '-' + (hash >>> 0).toString(36);
+}
+
+function savedLyricVersion(track, next) {
+  const key = recordingKey(track);
+  if (!key) return '';
+  try {
+    const map = JSON.parse(localStorage.getItem('attune_lrc_versions') || '{}');
+    if (next === undefined) return map[key] || '';
+    delete map[key];
+    if (next) map[key] = next;
+    const keys = Object.keys(map);
+    if (keys.length > 200) delete map[keys[0]];
+    localStorage.setItem('attune_lrc_versions', JSON.stringify(map));
+  } catch {}
+  return '';
+}
+
+const lyricTools = $$('.lyric-tools-btn').map(button => {
+  const pop = document.getElementById(button.getAttribute('aria-controls'));
+  pop.append($('#lyricTools').content.cloneNode(true));
+  button.setAttribute('aria-expanded', 'false');
+  button.onclick = e => {
+    e.stopPropagation();
+    const open = pop.hidden;
+    closeAllMenus();
+    if (open) {
+      syncLyricTools();
+      pop.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+    }
+  };
+  pop.addEventListener('click', e => e.stopPropagation());
+  const retry = pop.querySelector('[data-rematch]');
+  const select = pop.querySelector('select');
+  const cycle = pop.querySelector('.ltp-alt-btn');
+  const offsets = pop.querySelectorAll('[data-offset]');
+  retry.onclick = () => loadLyrics(currentTrack(), true);
+  select.onchange = () => chooseLyricVersion(select.value);
+  cycle.onclick = cycleLyricVersion;
+  for (const btn of offsets) btn.onclick = () => adjustLyricOffset(Number(btn.dataset.offset) || -lyricOffset);
+  return {retry, select, cycle, offsets, status:pop.querySelector('.ltp-meta')};
+});
+
+function syncLyricTools() {
+  const ready = !!lyricLines.length;
+  const current = lyricAlts[lyricAltIdx];
+  const offset = lyricOffset ? (lyricOffset > 0 ? '提前 ' : '延后 ') + Math.abs(lyricOffset).toFixed(1) + ' 秒' : '无偏移';
+  for (const {retry,select,cycle,offsets,status} of lyricTools) {
+    retry.disabled = !currentTrack() || !!lyricLookupController;
+    status.textContent = lyricStatus || (ready
+      ? lyricSourceLabel + ' · ' + (lyricIsTimed ? offset : '按进度滚动')
+      : (currentTrack() ? '暂未找到歌词' : '请先选择歌曲'));
+    select.replaceChildren(new Option('自动匹配', ''));
+    lyricAlts.forEach((item,i) => select.add(new Option(`${i+1} · ${item.source}`,item.id)));
+    select.value = lyricManual && current ? current.id : '';
+    select.hidden = !ready;
+    cycle.hidden = lyricAlts.length < 2;
+    for (const btn of offsets) btn.disabled = !ready || !lyricIsTimed;
+  }
+}
+
+function chooseLyricVersion(id) {
+  const track = currentTrack();
+  if (!track || recordingKey(track) !== lyricRecording) return;
+  const index = id ? lyricAlts.findIndex(item => item.id === id) : 0;
+  if (!lyricAlts[index]) return;
+  savedLyricVersion(track,id);
+  lyricManual = !!id;
+  lyricAltIdx = index;
+  lyricStatus = '';
+  const item = lyricAlts[index];
+  renderLyricCandidate(item.lyric,item.source);
+  toast((lyricManual ? '已为本曲记住 · ' : '自动匹配 · ') + item.source);
+}
+
+function cycleLyricVersion() {
+  if (lyricAlts.length >= 2) chooseLyricVersion(lyricAlts[(lyricAltIdx+1)%lyricAlts.length].id);
+  else if (currentTrack() && !lyricLookupController) loadLyrics(currentTrack(),true);
+}
 
 function recordingKey(track) {
   if (!track) return '';
@@ -8888,26 +9012,34 @@ function alignLyricsToMedia(track, seconds) {
 }
 
 function clearLyrics(loading = false) {
+  clearTimeout(lyricRetryTimer);
   lyricRequestId++;
   lyricLookupController?.abort();
   lyricLookupController = null;
   lyricRecording = '';
   lyricLines = []; lyricActive = -1; lyricIsTimed = true; lyricSourceLabel = '';
   lyricAlts = []; lyricAltIdx = 0;
+  lyricManual = false;
+  lyricStatus = loading ? '正在匹配同步歌词…' : '';
   for (const s of [$('#lyricsScroll'), $('#immersiveLyricsScroll')]) {
     s.innerHTML = loading ? '<div class="empty">正在匹配同步歌词…</div>' : '';
     s.scrollTop = 0;
   }
   $('#npMiniLyric').textContent = '';
-  for (const id of ['#lyricSourceTag', '#immLyricSrcMeta']) if ($(id)) $(id).textContent = '';
-  for (const id of ['#lyricCycleAltBtn', '#immLrcCycleAltBtn']) if ($(id)) $(id).hidden = true;
+  syncLyricTools();
+}
+
+function lyricOffsetKey(track) {
+  const key = recordingKey(track);
+  const version = lyricRecording === key && lyricAlts[lyricAltIdx];
+  return version ? key + '/' + version.id : key;
 }
 
 function loadSavedLyricOffset(track) {
   if (!track) return 0;
   try {
     const map = JSON.parse(localStorage.getItem('attune_lrc_offsets') || '{}');
-    const v = Number(map[recordingKey(track)]);
+    const v = Number(map[lyricOffsetKey(track)] ?? map[recordingKey(track)]);
     return isFinite(v) ? v : 0;
   } catch { return 0; }
 }
@@ -8915,7 +9047,8 @@ function saveLyricOffset(track, off) {
   if (!track) return;
   try {
     const map = JSON.parse(localStorage.getItem('attune_lrc_offsets') || '{}');
-    const key = recordingKey(track);
+    const key = lyricOffsetKey(track);
+    delete map[recordingKey(track)]; // migrate pre-version adjustments
     if (Math.abs(off) < 0.05) delete map[key];
     else map[key] = off;
     const keys = Object.keys(map);
@@ -8931,29 +9064,8 @@ function renderLyricCandidate(lrcText, srcLabel) {
   lyricIsTimed = parsed.timed;
   lyricSourceLabel = srcLabel || (parsed.timed ? '同步歌词' : '纯文本歌词');
 
-  if ($('#lyricSourceTag')) {
-    $('#lyricSourceTag').textContent = lyricLines.length
-      ? (lyricIsTimed ? lyricSourceLabel : `${lyricSourceLabel} · 跟随进度滚动`)
-      : '暂未匹配到歌词';
-  }
-  if ($('#immLyricSrcMeta')) {
-    $('#immLyricSrcMeta').textContent = lyricLines.length
-      ? `${lyricSourceLabel} · 偏移 ${lyricOffset >= 0 ? '+' : ''}${lyricOffset.toFixed(1)}s`
-      : '暂未匹配到歌词，可点击「多源重搜」';
-  }
-  if ($('#lyricCycleAltBtn')) {
-    $('#lyricCycleAltBtn').hidden = lyricAlts.length < 2;
-    $('#lyricCycleAltBtn').textContent = `切换时间轴版本 (${lyricAltIdx + 1}/${lyricAlts.length})`;
-  }
-  if ($('#immLrcCycleAltBtn')) {
-    $('#immLrcCycleAltBtn').hidden = lyricAlts.length < 2;
-    $('#immLrcCycleAltBtn').textContent = `切换备用时间轴 (${lyricAltIdx + 1}/${lyricAlts.length})`;
-  }
-  if (!lyricLines.length) {
-    targets.forEach(s => { s.innerHTML = '<div class="empty">暂未找到同步歌词，可点右上角时钟图标重搜</div>'; });
-    pushNativeLyric(true);
-    return;
-  }
+  lyricOffset = loadSavedLyricOffset(currentTrack());
+  syncLyricTools();
   targets.forEach(scroll => {
     scroll.innerHTML = '';
     lyricLines.forEach((l, i) => {
@@ -8962,10 +9074,15 @@ function renderLyricCandidate(lrcText, srcLabel) {
       d.dataset.i = i;
       d.innerHTML = `<span class="lr-txt">${esc(l.text)}</span>` + (l.sub ? `<span class="lr-sub">${esc(l.sub)}</span>` : '');
       if (l.t != null) {
-        d.title = '双击跳转到此句';
+        d.title = 'Shift + 单击对齐正在唱的一句 · 双击跳到此句';
+        d.onclick = ev => {
+          if (!ev.shiftKey || pendingSwitch || mediaTrack !== currentTrack()) return;
+          ev.stopPropagation();
+          adjustLyricOffset(l.t - getRealPlaybackTime() - lyricOffset);
+        };
         d.ondblclick = (ev) => {
           ev.stopPropagation();
-          if (isFinite(audio.duration)) audio.currentTime = Math.max(0, l.t - lyricOffset);
+          if (!ev.shiftKey && isFinite(audio.duration)) audio.currentTime = Math.max(0, l.t - lyricOffset);
         };
       }
       scroll.appendChild(d);
@@ -8979,62 +9096,99 @@ function renderLyricCandidate(lrcText, srcLabel) {
 async function loadLyrics(trackOrToken, forceRefresh = false, exactDurOverride = 0) {
   const track = (typeof trackOrToken === 'object' && trackOrToken) ? trackOrToken : currentTrack();
   if (!track || track !== currentTrack()) return;
-  clearLyrics(true);
+  // Keep a working timeline visible during a duration correction or rematch.
+  const keep = lyricRecording === recordingKey(track) && !!lyricLines.length;
+  if (keep) {
+    clearTimeout(lyricRetryTimer);
+    lyricRequestId++;
+    lyricLookupController?.abort();
+    lyricStatus = '正在重新匹配…';
+  } else {
+    clearLyrics(true);
+    lyricRecording = recordingKey(track);
+    lyricOffset = loadSavedLyricOffset(track);
+    pushNativeLyric(true);
+  }
   const reqId = lyricRequestId;
-  lyricRecording = recordingKey(track);
   const valid = () => reqId === lyricRequestId && track === currentTrack() && lyricRecording === recordingKey(track);
-  const targets = [$('#lyricsScroll'), $('#immersiveLyricsScroll')];
-  lyricOffset = loadSavedLyricOffset(track);
-  pushNativeLyric(true);
-  const token = typeof trackOrToken === 'string' ? trackOrToken : (track && track.token);
+  const token = typeof trackOrToken === 'string' ? trackOrToken : track.token;
   const durVal = exactDurOverride > 20
     ? exactDurOverride
     : ((isFinite(audio.duration) && audio.duration > 20 && mediaTrack === track && !pendingSwitch) ? audio.duration : (Number(track.duration_sec) || parseDurSecs(track.duration) || 0));
   lyricFetchedDuration = durVal;
-
-  if (!token && !track.song_name) {
-    targets.forEach(s => { s.innerHTML = '<div class="empty">暂无歌词</div>'; });
-    return;
-  }
   const controller = lyricLookupController = new AbortController();
+  syncLyricTools();
+  let retry = false;
   try {
-    const data = await requestLyrics(track,durVal,{token,force:forceRefresh,controller});
+    const data = token || track.song_name
+      ? await requestLyrics(track,durVal,{token,force:forceRefresh,controller}) : {};
     if (!valid()) return;
-    lyricAlts = Array.isArray(data.alternatives) && data.alternatives.length
-      ? data.alternatives
-      : (data.lyric ? [{ lyric: data.lyric, source: data.source || '同步歌词' }] : []);
-    lyricAltIdx = 0;
-    renderLyricCandidate(data.lyric || '', data.source || '');
+    const candidates = new Map();
+    const add = item => {
+      const lyric = typeof item?.lyric === 'string' ? item.lyric.trim() : '';
+      if (!lyric || !lyric.replace(/\[[^\]]*\]/g,'').trim()) return;
+      const id = lyricVersionId(lyric);
+      if (!candidates.has(id)) candidates.set(id, {id, lyric, source:item.source || '同步歌词'});
+    };
+    // Preserve a working synced result if the only new response is plain text.
+    if (keep && lyricIsTimed && data?.lyric && data.timed === false) add(lyricAlts[lyricAltIdx]);
+    add(data);
+    if (Array.isArray(data.alternatives)) data.alternatives.forEach(add);
+    if (!candidates.size) {
+      lyricStatus = keep ? '未找到更合适的版本，已保留当前歌词' : '暂未找到歌词';
+      retry = !keep && !forceRefresh && !!track.song_name;
+      return;
+    }
+    // Preserve the previous selection while a forced, wider search runs.
+    if (keep && forceRefresh) lyricAlts.forEach(add);
+    const preferred = savedLyricVersion(track);
+    lyricAlts = [...candidates.values()];
+    lyricAltIdx = lyricAlts.findIndex(item => item.id === preferred);
+    lyricManual = lyricAltIdx >= 0;
+    if (!lyricManual) lyricAltIdx = 0;
+    // A fast lookup or a local sidecar can omit a previously chosen version.
+    retry = !!preferred && !lyricManual && !forceRefresh;
+    lyricStatus = '';
+    const item = lyricAlts[lyricAltIdx];
+    renderLyricCandidate(item.lyric,item.source);
+    // A warm cache can contain a short preview from a transient provider
+    // response. Search once in the background without interrupting playback
+    // or overriding local sidecars and manually selected timelines.
+    if (!forceRefresh && !track.is_local && !lyricManual &&
+        (!lyricIsTimed || (durVal > 60 && lyricLines.at(-1)?.t < durVal * .4))) retry = true;
   } catch {
     if (!valid()) return;
-    targets.forEach(s => { s.innerHTML = '<div class="empty">歌词加载失败，可点右上角时钟图标重试</div>'; });
-    if ($('#lyricSourceTag')) $('#lyricSourceTag').textContent = '歌词加载失败';
-    pushNativeLyric(true);
+    lyricStatus = keep ? '重新匹配失败，已保留当前歌词' : '歌词加载失败';
+    retry = !keep && !forceRefresh;
   } finally {
-    if (controller === lyricLookupController) lyricLookupController = null;
+    if (controller === lyricLookupController) {
+      lyricLookupController = null;
+      syncLyricTools();
+      if (!lyricLines.length) {
+        for (const s of [$('#lyricsScroll'), $('#immersiveLyricsScroll')]) {
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          empty.textContent = lyricStatus + ' · ';
+          const btn = document.createElement('button');
+          btn.className = 'link-btn';
+          btn.textContent = '重新匹配';
+          btn.onclick = () => loadLyrics(currentTrack(),true);
+          empty.append(btn);
+          s.replaceChildren(empty);
+        }
+      }
+      if (retry) lyricRetryTimer = setTimeout(() => {
+        if (valid() && !lyricManual && navigator.onLine !== false) loadLyrics(track,true);
+      }, 1500);
+    }
   }
 }
 
-if ($('#lyricCycleAltBtn')) {
-  $('#lyricCycleAltBtn').onclick = () => {
-    if (lyricAlts.length < 2) return;
-    lyricAltIdx = (lyricAltIdx + 1) % lyricAlts.length;
-    const cand = lyricAlts[lyricAltIdx];
-    renderLyricCandidate(cand.lyric, cand.source);
-    toast(`已切换歌词版本：${cand.source}`);
-  };
-}
-
-if ($('#lyricRetryBtn')) {
-  $('#lyricRetryBtn').onclick = () => {
-    const cur = currentTrack();
-    if (!cur) return;
-    toast('正在跨平台重新匹配同步歌词…');
-    loadLyrics(cur, true);
-  };
-}
-if ($('#lyricOffsetDown')) $('#lyricOffsetDown').onclick = () => adjustLyricOffset(-0.5);
-if ($('#lyricOffsetUp')) $('#lyricOffsetUp').onclick = () => adjustLyricOffset(0.5);
+window.addEventListener('online', () => {
+  const track = currentTrack();
+  if (track && mediaTrack === track && !pendingSwitch && !lyricLookupController && !lyricLines.length)
+    loadLyrics(track, true);
+});
 
 function parseLRC(text) {
   if (!text || !text.trim()) return { lines: [], timed: false };
@@ -9723,7 +9877,9 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'Escape') {
+    const lyricToolsOpen = !$('#lrcToolsPop').hidden || !$('#immLyricPop').hidden;
     closeAllMenus();
+    if (lyricToolsOpen) return;
     hideSearchSuggest();
     if ($('#dlQualityBackdrop') && !$('#dlQualityBackdrop').hidden) { closeDlQualityModal(); return; }
     const modals = ['#storageDirModal', '#coffeeModal', '#prefsModal', '#eqModal', '#altModal', '#sourcesModal', '#addToPlModal', '#sleepModal', '#reportModal', '#tasteModal'];
@@ -9769,6 +9925,10 @@ document.addEventListener('keydown', (e) => {
   else if (e.code === 'ArrowDown') { e.preventDefault(); setVolume(audio.volume - 0.08); toast(`音量 ${Math.round(audio.volume * 100)}%`); }
   else if (e.key.toLowerCase() === 'm') { $('#volMuteBtn').click(); }
   else if (e.key.toLowerCase() === 'h') { const cur = currentTrack(); if (cur) toggleFavorite(cur); }
+  else if (e.key.toLowerCase() === 'l' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    if (!e.repeat) cycleLyricVersion();
+  }
   else if (e.key.toLowerCase() === 'l') { toggleDockCol('lyrics'); }
   else if (e.key.toLowerCase() === 'f') {
     if ($('#immersiveOverlay').hidden) openImmersive();

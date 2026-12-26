@@ -6687,7 +6687,9 @@ def api_stream(token):
     resp_headers = {
         'Content-Type': RESULT_EXT_TO_MIME.get(ext, up.headers.get('Content-Type', 'audio/mpeg')),
         'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-cache',
+        # Native media elements can buffer a queued response without granting
+        # the HTTP cache permission to persist the provider's private media.
+        'Cache-Control': 'no-store' if 'no-store' in up.headers.get('Cache-Control', '').lower() else 'private, no-cache',
     }
     for h in ('Content-Length', 'Content-Range'):
         if h in up.headers:
@@ -7074,6 +7076,8 @@ def _lrc_stats(text):
         return 0, 0.0
     timed = 0
     max_t = 0.0
+    offset = re.search(r'^\s*\[offset:\s*([+-]?\d+)\s*\]', text, re.I | re.M)
+    shift = float(offset.group(1)) / 1000 if offset else 0
     for ln in str(text).splitlines():
         times = _LRC_TIME_RE.findall(ln)
         if not times:
@@ -7084,8 +7088,7 @@ def _lrc_stats(text):
         timed += len(times)
         for m_str, s_str, ms_str in times:
             t = int(m_str) * 60 + int(s_str) + (float('0.' + ms_str) if ms_str else 0.0)
-            if t > max_t:
-                max_t = t
+            max_t = max(max_t, t - shift)
     return timed, max_t
 
 
@@ -7624,7 +7627,10 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
                         adj = (300 if exact else sc) - _trad_penalty(lrc)
                         simp = _to_simplified_zh(lrc)
                         got.append((adj, simp, src_label))
-                        if not early_hit and adj >= 82 and count >= 6:
+                        # A provider may give us only the first verse for a
+                        # perfectly valid track ID. Wait for a full timeline.
+                        if (not force_online and not early_hit and adj >= 82 and count >= 6
+                                and (duration_sec <= 60 or last_time >= duration_sec * .4)):
                             early_hit = True
                 except Exception:
                     continue
@@ -7640,6 +7646,14 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
 
     if candidates:
         candidates.sort(key=lambda x: -x[0])
+        # Do not guess at long instrumental outros. Only displace a very
+        # short timeline when an otherwise strong, full-length match exists.
+        if duration_sec > 60 and _lrc_stats(candidates[0][1])[1] < duration_sec * .4:
+            for i, (score, text, _) in enumerate(candidates[1:], 1):
+                count, end = _lrc_stats(text)
+                if score >= 110 and count >= 6 and end >= duration_sec * .65:
+                    candidates.insert(0, candidates.pop(i))
+                    break
         alternatives = []
         seen_sigs = set()
         for sc, lrc, src_label in candidates:
@@ -7671,7 +7685,7 @@ def _resolve_best_lyric(song_name, singers, duration_sec=0, raw_lyric='', force_
 def api_lyric(token):
     entry = REGISTRY.get(token)
     if not entry:
-        return jsonify({'lyric': '', 'timed': False, 'source': ''})
+        return jsonify({'lyric': '', 'timed': False, 'source': '', 'expired': True})
     p = entry.get('payload') or {}
     force = request.args.get('refresh') == '1'
     try:

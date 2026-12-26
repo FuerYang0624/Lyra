@@ -47,7 +47,7 @@ async function verify(mobile) {
       return Response.json({...track,needs_resolve:false});
     }
     if (/^\/api\/(?:stream|download)/.test(url.pathname)) streams.push('unexpected');
-    if (url.pathname.startsWith('/api/lyric/')) return Response.json(await read('L',url.pathname.split('slot').pop()));
+    if (url.pathname.startsWith('/api/lyric/')) return Response.json(await read('L',url.searchParams.get('identifier') || url.pathname.split('slot').pop()));
     if (url.pathname==='/api/comments') return Response.json(await read('C',url.searchParams.get('identifier')));
     return Response.json({});
   };
@@ -55,9 +55,11 @@ async function verify(mobile) {
     E.fetchNetEaseLyrics = t=>read('L',t.qqMid);
     E.fetchAllComments = t=>read('C',t.qqMid);
     E.resolvePlayable = () => { streams.push('unexpected'); };
-    queue=tracks; qIdx=3;
+    queue=tracks; qIdx=3; repeatMode='off';
   } else {
-    playQueue=tracks; queueIndex=3;
+    playQueue=tracks; queueIndex=3; repeatMode='all';
+    // Test metadata independently of the native decoder handoff.
+    warmDecoder=()=>{};
     tracks[4].needs_resolve=true;
   }
   const schedule = mobile ? warmMobileQueue : schedulePrefetchNext;
@@ -66,14 +68,14 @@ async function verify(mobile) {
   const lyrics = t=>mobile ? requestMobileLyrics(t) : requestLyrics(t,t.duration_sec);
   const sorted = values=>[...values].sort().join(',');
   schedule(); schedule(); // repeated 'playing' must not duplicate work
-  const targets=(mobile ? [4,5] : [1,2,4,5]).flatMap(i=>['L'+i,'C'+i,'A'+i]);
-  if (mobile) targets.push('C3');
+  const targets=(mobile ? [4,5] : [0,1,2,4,5,6]).flatMap(i=>['L'+i,'C'+i,'A'+i]);
+  if (mobile) targets.push('C3','L6','C6');
   const base=targets.length;
   await waitFor(()=>requests.length>=base && !active);
   check(sorted(requests)===sorted(targets), 'selected queue metadata only');
-  if (mobile) check(requests.slice(0,2).join()==='L4,L5','both queued lyrics precede artwork and background reviews');
+  check(requests.slice(0,2).join()==='L4,L5','both queued lyrics precede artwork and background reviews');
   check(requests.filter(s=>s.startsWith('C')).slice(0,2).join() === (mobile?'C3,C4':'C4,C5'),'comment priority');
-  check(peak<=(mobile?1:2),'concurrency cap');
+  check(peak<=2,'short metadata requests overlap at most one artwork fetch');
   check(!playback && sorted(streams)===(mobile?'':'4'), 'no autoplay/download or extra stream lookups');
   const warmed=tracks[4];
   await Promise.all([lyrics(warmed),comments(warmed)]);

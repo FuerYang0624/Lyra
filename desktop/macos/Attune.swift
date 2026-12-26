@@ -69,7 +69,7 @@ private enum PrefKey {
     static let lyricsOriginX  = "AttuneDesktopLyricsOriginX"
     static let lyricsOriginY  = "AttuneDesktopLyricsOriginY"
     static let lyricsHasPos   = "AttuneDesktopLyricsHasCustomOrigin"
-    static let lyricsPosV2    = "AttuneDesktopLyricsPosRaisedV2"
+    static let lyricsPlacement = "AttuneDesktopLyricsPlacement"
     static let lyricsLayout   = "AttuneDesktopLyricsLayout"      // h_double | h_single | h_triple | v_single | v_double
     static let lyricsSpacing  = "AttuneDesktopLyricsLineSpacing" // -16..64 pt, bounded by glyph ink
     static let lyricsSubScale = "AttuneDesktopLyricsSubScale"    // 0.50..1.00
@@ -102,7 +102,6 @@ private enum PrefKey {
             ("LyraDesktopLyricsOriginX", lyricsOriginX),
             ("LyraDesktopLyricsOriginY", lyricsOriginY),
             ("LyraDesktopLyricsHasCustomOrigin", lyricsHasPos),
-            ("LyraDesktopLyricsPosRaisedV2", lyricsPosV2),
             ("LyraDesktopLyricsLayout", lyricsLayout),
             ("LyraDesktopLyricsLineSpacing", lyricsSpacing),
             ("LyraDesktopLyricsSubScale", lyricsSubScale),
@@ -605,6 +604,45 @@ final class KaraokeLyricCanvasView: NSView {
     }
 }
 
+// A display can cross the global origin or change sides when another monitor
+// becomes primary. Store the screen and panel together, in AppKit points.
+private extension NSScreen {
+    var lyricDisplayID: String? {
+        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    static func lyricScreen(for rect: NSRect) -> NSScreen? {
+        // Even a one-point sliver is intentional. The top menu strip, notch
+        // area and Dock are all part of the physical screen for placement.
+        let areas = screens.compactMap { screen -> (NSScreen, CGFloat)? in
+            let overlap = screen.frame.intersection(rect)
+            return overlap.isEmpty ? nil : (screen, overlap.width * overlap.height)
+        }
+        return areas.max { $0.1 < $1.1 }?.0
+    }
+}
+
+private struct LyricPlacement: Codable {
+    let panel: NSRect
+    let display: NSRect
+    let displayID: String?
+    var layout: String? = nil
+
+    func restored(on bounds: NSRect, size: NSSize) -> NSRect {
+        // Use the nearest edge on each axis if the display changed size.
+        // In particular, a negative inset must stay negative on relaunch.
+        let x = panel.midX <= display.midX
+            ? bounds.minX + (panel.minX - display.minX)
+            : bounds.maxX - (display.maxX - panel.maxX) - size.width
+        let y = panel.midY <= display.midY
+            ? bounds.minY + (panel.minY - display.minY)
+            : bounds.maxY - (display.maxY - panel.maxY) - size.height
+        return NSRect(origin: NSPoint(x: x, y: y), size: size)
+    }
+}
+
 // MARK: - Tiny Pure-Icon Floating Unlock Lock (26x26 Circle, ZERO Text!)
 
 @MainActor
@@ -662,12 +700,16 @@ final class DesktopUnlockChipPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     func showNear(_ lyricsFrame: NSRect) {
-        // Sit cleanly at top-center just above the text with zero overlap!
-        let origin = NSPoint(
-            x: round(lyricsFrame.midX - frame.width / 2),
-            y: round(lyricsFrame.maxY - frame.height - 5)
-        )
-        setFrameOrigin(origin)
+        // Keep only the unlock control reachable when the lyrics straddle an
+        // edge. Use the screen containing the hovered word, not the main one.
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) })
+                ?? NSScreen.lyricScreen(for: lyricsFrame) else { return }
+        let area = screen.visibleFrame.insetBy(dx: 3, dy: 3)
+        let x = round(lyricsFrame.midX - frame.width / 2)
+        let y = round(lyricsFrame.maxY - frame.height - 5)
+        setFrameOrigin(NSPoint(x: min(max(x, area.minX), area.maxX - frame.width),
+                               y: min(max(y, area.minY), area.maxY - frame.height)))
         if !isVisible {
             alphaValue = 0
             orderFrontRegardless()
@@ -743,6 +785,7 @@ final class DesktopLyricsPanel: NSPanel {
 
     private var dragStartScreenPoint: NSPoint?
     private var dragStartOrigin: NSPoint?
+    private var temporaryPlacement = false
     private var trackingArea: NSTrackingArea?
     private var isHovered: Bool = false
 
@@ -795,10 +838,10 @@ final class DesktopLyricsPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         isMovableByWindowBackground = false
+        isRestorable = false
 
         loadSavedPrefs()
         setupUI()
-        applyLayoutFrameSize(animated: false)
         restoreSavedPosition()
 
         unlockChip.onUnlock = { [weak self] in
@@ -1020,13 +1063,18 @@ final class DesktopLyricsPanel: NSPanel {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .medium))
     }
 
-    private func targetSizeForLayout() -> NSSize {
+    // Only this borderless panel opts out of AppKit's title-bar constraint.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
+    private func targetSizeForLayout(on display: NSScreen?, keepingWidth: CGFloat? = nil) -> NSSize {
         switch layoutMode {
         case "h_single":
             return NSSize(width: 800, height: max(86, ceil(lyricFontSize * 1.45) + 54))
         case "h_triple":
-            let visibleWidth = (screen ?? NSScreen.main)?.visibleFrame.width ?? 1280
-            let width = min(1100, visibleWidth - 8, max(800, floor(visibleWidth * 0.68)))
+            let screenWidth = display?.frame.width ?? 1280
+            let width = keepingWidth ?? min(1100, screenWidth - 8, max(800, floor(screenWidth * 0.68)))
             let lineH = ceil(lyricFontSize * 1.4) + 4
             let side = max(prevScale, subScale)
             let safeStride = max(lineH * (1 + side) / 2 + lineSpacing, lyricFontSize * 0.64 * (1 + side) + 2)
@@ -1045,14 +1093,18 @@ final class DesktopLyricsPanel: NSPanel {
         }
     }
 
-    private func applyLayoutFrameSize(animated: Bool) {
-        let newSize = targetSizeForLayout()
-        var nextOrigin = NSPoint(
+    private func applyLayoutFrameSize(animated: Bool, changingLayout: Bool = false) {
+        let display = NSScreen.lyricScreen(for: frame) ?? screen ?? NSScreen.main
+        let newSize = targetSizeForLayout(on: display, keepingWidth: changingLayout ? nil : frame.width)
+        let nextOrigin = NSPoint(
             x: round(frame.midX - newSize.width / 2),
             y: (isHovered || quickPanel.isShown) && !animated ? frame.maxY - newSize.height : round(frame.midY - newSize.height / 2)
         )
-        nextOrigin = clampedOrigin(nextOrigin, size: newSize)
-        setFrame(NSRect(origin: nextOrigin, size: newSize), display: true, animate: animated)
+        if frame.size != newSize {
+            let target = NSRect(origin: nextOrigin, size: newSize)
+            setFrame(target, display: true, animate: animated)
+            if !temporaryPlacement { savePosition(target) }
+        }
         syncToolbarVisuals()
         canvasView.needsDisplay = true
     }
@@ -1104,11 +1156,17 @@ final class DesktopLyricsPanel: NSPanel {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard !isLocked, dragStartScreenPoint != nil else { return }
+        finishDrag()
+    }
+
+    func finishDrag() {
+        let start = dragStartOrigin
         dragStartScreenPoint = nil
         dragStartOrigin = nil
-        if layoutMode == "h_triple" { applyLayoutFrameSize(animated: false) }
-        saveCurrentPosition()
+        guard let start, start != frame.origin else { return }
+        temporaryPlacement = false
+        // A drop must never resize or recenter the panel across a screen seam.
+        savePosition(frame)
     }
 
     // MARK: - Karaoke, Cover Color & Pause Auto-Fade
@@ -1224,11 +1282,12 @@ final class DesktopLyricsPanel: NSPanel {
     // MARK: - Complete Configuration Setters
 
     func setLayout(_ mode: String) {
+        let previous = layoutMode
         layoutMode = normalizeLyricLayout(mode)
         canvasView.layoutMode = layoutMode
         refreshKaraokeTimer()
         UserDefaults.standard.set(layoutMode, forKey: PrefKey.lyricsLayout)
-        applyLayoutFrameSize(animated: true)
+        applyLayoutFrameSize(animated: true, changingLayout: previous != layoutMode)
         if isVisible { alphaValue = lyricOpacity }
         onStateChanged?()
     }
@@ -1375,11 +1434,13 @@ final class DesktopLyricsPanel: NSPanel {
 
     func setVisibleState(_ visible: Bool) {
         if visible {
+            if !isVisible && !temporaryPlacement { restoreSavedPosition() }
             alphaValue = lyricOpacity
             ignoresMouseEvents = isLocked
             orderFrontRegardless()
             schedulePauseFadeIfNeeded()
         } else {
+            finishDrag()
             pauseFadeTimer?.invalidate()
             canvasView.finishRoll()
             ignoresMouseEvents = true
@@ -1393,6 +1454,7 @@ final class DesktopLyricsPanel: NSPanel {
     }
 
     func setLocked(_ locked: Bool) {
+        if locked { finishDrag() }
         isLocked = locked
         ignoresMouseEvents = locked
         if locked {
@@ -1447,59 +1509,72 @@ final class DesktopLyricsPanel: NSPanel {
         }
     }
 
-    func saveCurrentPosition() {
-        let ud = UserDefaults.standard
-        ud.set(Double(frame.origin.x), forKey: PrefKey.lyricsOriginX)
-        ud.set(Double(frame.origin.y), forKey: PrefKey.lyricsOriginY)
-        ud.set(true, forKey: PrefKey.lyricsHasPos)
-    }
-
-    func restoreSavedPosition() {
-        let ud = UserDefaults.standard
-        let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        if ud.bool(forKey: PrefKey.lyricsHasPos) {
-            var saved = NSPoint(x: ud.double(forKey: PrefKey.lyricsOriginX), y: ud.double(forKey: PrefKey.lyricsOriginY))
-            // One-time lift migration so old default position never overlaps the floating bottom player bar
-            if !ud.bool(forKey: PrefKey.lyricsPosV2) {
-                ud.set(true, forKey: PrefKey.lyricsPosV2)
-                if !isVerticalLyricLayout(layoutMode) && saved.y < vf.minY + 95 {
-                    saved.y = round(vf.minY + 114)
-                    ud.set(Double(saved.y), forKey: PrefKey.lyricsOriginY)
-                }
-            }
-            setFrameOrigin(clampedOrigin(saved, size: frame.size))
-        } else {
-            ud.set(true, forKey: PrefKey.lyricsPosV2)
-            resetPosition(animated: false)
+    private func savePosition(_ rect: NSRect) {
+        guard let display = NSScreen.lyricScreen(for: rect) else { return }
+        let saved = LyricPlacement(panel: rect, display: display.frame, displayID: display.lyricDisplayID, layout: layoutMode)
+        if let data = try? JSONEncoder().encode(saved) {
+            UserDefaults.standard.set(data, forKey: PrefKey.lyricsPlacement)
         }
     }
 
+    func restoreSavedPosition() {
+        guard dragStartOrigin == nil else { return }
+        let ud = UserDefaults.standard
+        temporaryPlacement = false
+        if let data = ud.data(forKey: PrefKey.lyricsPlacement),
+           let saved = try? JSONDecoder().decode(LyricPlacement.self, from: data) {
+            let display: NSScreen?
+            if let id = saved.displayID {
+                let matches = NSScreen.screens.filter { $0.lyricDisplayID == id }
+                display = matches.first { $0.frame == saved.display } ?? matches.first
+            } else {
+                display = NSScreen.lyricScreen(for: saved.panel)
+            }
+            if let display {
+                let width = saved.layout == layoutMode ? saved.panel.width : nil
+                let size = targetSizeForLayout(on: display, keepingWidth: width)
+                let target = saved.restored(on: display.frame, size: size)
+                if target.intersects(display.frame) {
+                    setFrame(target, display: true)
+                    return
+                }
+            }
+            // A disconnected screen can return. Do not persist this fallback
+            // on hide, layout changes or quit unless the user moves it.
+            temporaryPlacement = true
+        } else if ud.bool(forKey: PrefKey.lyricsHasPos) {
+            let point = NSPoint(x: ud.double(forKey: PrefKey.lyricsOriginX), y: ud.double(forKey: PrefKey.lyricsOriginY))
+            let preview = NSRect(origin: point, size: targetSizeForLayout(on: NSScreen.main))
+            if point.x.isFinite, point.y.isFinite, let display = NSScreen.lyricScreen(for: preview) {
+                let target = NSRect(origin: point, size: targetSizeForLayout(on: display))
+                setFrame(target, display: true)
+                savePosition(target)
+                return
+            }
+            temporaryPlacement = true
+        }
+        placeAtDefault(animated: false)
+    }
+
     func resetPosition(animated: Bool = true) {
-        UserDefaults.standard.set(false, forKey: PrefKey.lyricsHasPos)
-        let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let sz = targetSizeForLayout()
+        finishDrag()
+        temporaryPlacement = false
+        placeAtDefault(animated: animated)
+    }
+
+    private func placeAtDefault(animated: Bool) {
+        guard let display = NSScreen.main ?? NSScreen.screens.first else { return }
+        let vf = display.visibleFrame
+        let sz = targetSizeForLayout(on: display)
         let origin: NSPoint
         if isVerticalLyricLayout(layoutMode) {
             origin = NSPoint(x: round(vf.maxX - sz.width - 20), y: round(vf.midY - sz.height / 2))
         } else {
             origin = NSPoint(x: round(vf.midX - sz.width / 2), y: round(vf.minY + 114))
         }
-        setFrame(NSRect(origin: origin, size: sz), display: true, animate: animated)
-    }
-
-    private func clampedOrigin(_ point: NSPoint, size: NSSize) -> NSPoint {
-        let rect = NSRect(origin: point, size: size)
-        for scr in NSScreen.screens {
-            if scr.visibleFrame.intersects(rect) {
-                let vf = scr.visibleFrame
-                let overflow: CGFloat = layoutMode == "h_triple" ? 0 : 40
-                let cx = min(max(point.x, vf.minX - overflow), vf.maxX - size.width + overflow)
-                let cy = min(max(point.y, vf.minY + 4), vf.maxY - size.height - 4)
-                return NSPoint(x: cx, y: cy)
-            }
-        }
-        let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        return NSPoint(x: round(vf.midX - size.width / 2), y: round(vf.minY + 114))
+        let target = NSRect(origin: origin, size: sz)
+        setFrame(target, display: true, animate: animated)
+        if !temporaryPlacement { savePosition(target) }
     }
 
     @objc private func handlePrev() { onAction?("prev") }
@@ -1997,8 +2072,15 @@ final class AttuneAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         return true
     }
 
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        // AppKit may relocate panels while rearranging screens. Reapply the
+        // user's placement after the window server has updated its frames.
+        DispatchQueue.main.async { [weak self] in self?.lyricsPanel?.restoreSavedPosition() }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         isQuitting = true
+        lyricsPanel?.finishDrag()
         if isMiniMode { saveMiniOrigin() }
         if let proc = managedBackend, proc.isRunning { proc.terminate() }
     }

@@ -175,7 +175,7 @@ async function exercisePhone(page) {
   page.setDefaultTimeout(3000);
   const root = page.locator('html');
   await page.evaluate(() => {
-    openSettingsOverlay();
+    openSettingsOverlay('appearance');
     check(!window.AttuneFX && !window.AttuneGallery && !window.AttuneSurface,'desktop effects absent');
     check(!document.querySelector('#bgWallpaper,#wpGalleryBtn,.phone-glass-options,#fxCanvas,#weatherCanvas'),'no wallpaper controls');
     const labels = new Set();
@@ -197,14 +197,18 @@ async function exercisePhone(page) {
       }
     }
     check(labels.size===12,'six distinct pairs');
-    document.querySelector('#mobileAudioSettings').open=true;
     document.querySelector('#lyricAppearance').open=true;
   });
   for (const width of [300,320,360,390,430,768]) {
     await page.setViewportSize({width,height:720});
     await page.evaluate(() => {
-      for (const el of document.querySelectorAll('#settingsOverlay .spg-body,#settingsOverlay button,#settingsOverlay .set-row')) {
-        if (el.offsetWidth) check(el.scrollWidth<=el.clientWidth+1,'layout at '+innerWidth+' '+el.textContent.trim().slice(0,20));
+      for (const page of ['', 'appearance', 'lyrics', 'network', 'audio', 'about']) {
+        showSettingsPage(page);
+        const view=page ? document.querySelector('[data-settings-page='+page+']') : document.querySelector('#settingsIndex');
+        check(view.offsetWidth, 'opened '+page);
+        for (const el of document.querySelectorAll('#settingsOverlay .spg-body,#settingsOverlay button,#settingsOverlay .set-row')) {
+          if (el.offsetWidth) check(el.scrollWidth<=el.clientWidth+1,'layout at '+innerWidth+' '+page+' '+el.textContent.trim().slice(0,20));
+        }
       }
     });
   }

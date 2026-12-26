@@ -49,6 +49,24 @@ def check():
         assert score('Test', 'Alpha', 125, 'Test', 'Alpha', 125) > 0
         print('PASS: distinct recordings, slow exact ID, runtime, artist and version')
 
+        full = lines('full') + '\n[02:50]fixture'
+        def slower_match(*_):
+            time.sleep(.32)
+            return [(202, full, 'full')]
+        with patch.object(app, '_fetch_qq_synced_lyrics', slower_match):
+            result = lookup('13', duration=180)
+            assert [t['source'] for t in result['alternatives']] == ['full', 'exact']
+            # A manual search includes the slower options even after a fast
+            # exact ID result with a plausible timeline.
+            with patch.object(app, '_fetch_netease_by_id',
+                              lambda _: [(192, full.replace('full', 'direct'), 'exact')]):
+                refreshed = app._resolve_best_lyric('Test', 'Alpha', 180, force_online=True,
+                                                     source_id='NeteaseMusicClient', identifier='14')
+                assert [t['source'] for t in refreshed['alternatives']] == ['exact', 'full']
+        assert app._lrc_stats('[offset:500]\n[01:00.0]fixture') == (1, 59.5)
+        assert app.app.test_client().get('/api/lyric/expired-fixture').get_json()['expired']
+        print('PASS: clipped ID fallback, manual search, LRC offsets and expired session')
+
 
 if __name__ == '__main__':
     sys.addaudithook(offline)

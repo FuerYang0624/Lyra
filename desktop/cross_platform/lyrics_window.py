@@ -5,7 +5,7 @@ import threading
 import time
 from functools import partial
 
-from PySide6.QtCore import QPoint, QRectF, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtGui import QIcon, QPixmap, QColor, QCursor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu,
@@ -34,6 +34,7 @@ OPTIONS = {
     "color": ("cover", COLORS),
 }
 FLAGS = {"visible": True, "locked": False, "autoFade": True, "karaoke": True}
+PLACEMENT_KEYS = ("origin", "originSize", "originScreen", "originScreenOffset", "originLayout")
 WINDOW = (Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
           Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
 STYLE = """
@@ -84,6 +85,34 @@ class WheelSlider(QSlider):
         event.accept()
 
 
+def screen_for_rect(rect, screens):
+    """Use the largest visible piece, including edges outside the work area."""
+    best, area = None, 0
+    for screen in screens:
+        part = screen.geometry().intersected(rect)
+        if part.width() * part.height() > area:
+            area = part.width() * part.height()
+            best = screen
+    return best
+
+
+def saved_placement(settings, screens):
+    # Older installations store only the absolute top-left point. Keep that
+    # coordinate as the fallback if a monitor is renamed or no longer present.
+    origin = settings.value("origin")
+    if not isinstance(origin, QPoint):
+        return None, None, None
+    size = settings.value("originSize")
+    if not isinstance(size, QSize) or size.isEmpty():
+        size = None
+    name = settings.value("originScreen")
+    offset = settings.value("originScreenOffset")
+    matches = [screen for screen in screens if name and screen.name() == name]
+    if len(matches) == 1 and isinstance(offset, QPoint):
+        return matches[0].geometry().topLeft() + offset, size, matches[0]
+    return origin, size, screen_for_rect(QRect(origin, size or QSize(800, 140)), screens)
+
+
 class Lyrics(QWidget):
     received = Signal(object)
 
@@ -127,7 +156,17 @@ class Lyrics(QWidget):
         self.pause = QTimer(self, singleShot=True, interval=3000)
         self.pause.timeout.connect(self.fade)
         self.received.connect(self.receive)
-        self.refresh(initial=True)
+        # Qt migrates a tool window when a display disconnects. Let the
+        # desktop settle, then reapply the user's placement, never Qt's move.
+        self.display_timer = QTimer(self, interval=120, singleShot=True)
+        self.display_timer.timeout.connect(self.place)
+        app = QApplication.instance()
+        app.screenAdded.connect(self.watch_screen)
+        app.screenRemoved.connect(self.displays_changed)
+        app.primaryScreenChanged.connect(self.displays_changed)
+        for screen in app.screens():
+            screen.geometryChanged.connect(self.displays_changed)
+        self.refresh()
 
     def toolbar(self):
         self.bar = QFrame(self)
@@ -230,7 +269,7 @@ class Lyrics(QWidget):
         self.refresh()
         self.send("desktopLyricsState", self.s.copy())
 
-    def refresh(self, initial=False):
+    def refresh(self):
         s = self.s
         self.paths.clear()
         if bool(self.windowFlags() & Qt.WindowTransparentForInput) != s["locked"]:
@@ -252,7 +291,26 @@ class Lyrics(QWidget):
         for b in self.compact:
             b.setVisible(not vertical)
         self.bar.adjustSize()
-        g = self.screen().availableGeometry()
+        self.place()
+        self.setVisible(s["visible"] and not self.faded)
+        self.update_bar()
+        self.tick()
+
+    def watch_screen(self, screen):
+        screen.geometryChanged.connect(self.displays_changed)
+        self.displays_changed()
+
+    def displays_changed(self, *_):
+        self.display_timer.start()
+
+    def place(self):
+        screens = QApplication.screens()
+        if not screens or self.drag is not None:
+            return
+        origin, old_size, screen = saved_placement(self.settings, screens)
+        screen = screen or QApplication.primaryScreen() or screens[0]
+        g = screen.geometry()
+        s = self.s
         size = s["fontSize"]
         scale = max(s["prevScale"], s["subScale"]) / 100
         leading = max(-2, s["lineSpacing"])
@@ -262,27 +320,39 @@ class Lyrics(QWidget):
         elif s["layout"] == "h_double":
             h += math.ceil(size * scale * 1.5 + leading + 5)
         width = min(1100, max(800, round(g.width() * .68))) if s["layout"] == "h_triple" else 800
-        if vertical:
+        if s["layout"].startswith("v_"):
             width, h = max(180, size * 3 + leading + 12), 540
-        before = self.geometry()
-        self.resize(min(width, g.width()), min(h, g.height()))
+        # Changing monitor width must not shift a three-line panel on the
+        # first refresh or relaunch after a drop across two screens.
+        width = min(width, g.width())
+        if old_size and s["layout"] == "h_triple" and self.settings.value("originLayout") == s["layout"]:
+            width = old_size.width()
+        self.resize(width, min(h, g.height()))
         self.bar.move((self.width() - self.bar.width()) // 2, 5)
-        if initial:
-            self.place(self.settings.value("origin"))
-        else:
-            self.place(QPoint(before.left() + (before.width() - self.width()) // 2, before.top()))
-        self.setVisible(s["visible"] and not self.faded)
-        self.update_bar()
-        self.tick()
+        if old_size is not None:
+            # Recompute from the drag anchor, avoiding cumulative rounding
+            # after repeated horizontal/vertical layout switches.
+            origin += QPoint((old_size.width() - self.width()) // 2, 0)
+        if origin is None or not screen_for_rect(QRect(origin, self.size()), screens):
+            # Only an entirely unreachable window needs temporary recovery.
+            # Leave its saved coordinates intact for display reconnection.
+            work = screen.availableGeometry()
+            origin = QPoint(work.left() + (work.width() - self.width()) // 2,
+                            max(work.top(), work.bottom() - self.height() - 114))
+        self.move(origin)
 
-    def place(self, origin):
-        g = self.screen().availableGeometry()
-        if not isinstance(origin, QPoint) or not QApplication.screenAt(origin):
-            origin = QPoint(g.center().x() - self.width() // 2, g.bottom() - self.height() - 114)
+    def save_placement(self):
+        screen = screen_for_rect(self.geometry(), QApplication.screens())
+        self.settings.setValue("origin", self.pos())
+        self.settings.setValue("originSize", self.size())
+        self.settings.setValue("originLayout", self.s["layout"])
+        if screen and screen.name():
+            self.settings.setValue("originScreen", screen.name())
+            self.settings.setValue("originScreenOffset", self.pos() - screen.geometry().topLeft())
         else:
-            g = QApplication.screenAt(origin).availableGeometry()
-        self.move(max(g.left(), min(g.right() - self.width()+1, origin.x())),
-                  max(g.top(), min(g.bottom() - self.height()+1, origin.y())))
+            self.settings.remove("originScreen")
+            self.settings.remove("originScreenOffset")
+        self.settings.sync()
 
     def receive(self, msg):
         if msg is None:
@@ -320,8 +390,11 @@ class Lyrics(QWidget):
             glyph(self.tint, "color", self.colors()[0])
             self.update()
         elif kind == "resetDesktopLyricsPos":
-            self.settings.remove("origin")
-            self.place(None)
+            self.drag = None
+            for key in PLACEMENT_KEYS:
+                self.settings.remove(key)
+            self.settings.sync()
+            self.place()
         elif kind.startswith("toggleDesktopLyrics"):
             key = {"":"visible", "Lock":"locked", "Karaoke":"karaoke", "AutoFade":"autoFade"}.get(kind.removeprefix("toggleDesktopLyrics"))
             if key:
@@ -362,24 +435,31 @@ class Lyrics(QWidget):
         over_button = self.unlock.isVisible() and self.unlock.geometry().adjusted(-3, -3, 3, 3).contains(pos)
         if over_button or (moved and any(r.contains(local) for r in self.lyric_rects)):
             self.unlock_deadline = now + 1.05
-            self.unlock.move(self.x() + self.width()//2 - 14, self.y()+5)
+            # Only the unlock affordance needs to stay on the hovered screen.
+            screen = QApplication.screenAt(pos) or self.screen()
+            g = screen.availableGeometry()
+            self.unlock.move(max(g.left(), min(g.right() - self.unlock.width() + 1,
+                                               self.x() + self.width()//2 - 14)),
+                             max(g.top(), min(g.bottom() - self.unlock.height() + 1, self.y()+5)))
             self.unlock.show()
         elif now >= self.unlock_deadline or not self.rect().contains(local):
             self.unlock.hide()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and not self.s["locked"]:
-            self.drag = event.globalPosition().toPoint() - self.pos()
+            self.drag = (event.globalPosition().toPoint(), self.pos())
 
     def mouseMoveEvent(self, event):
         if self.drag is not None:
-            self.move(event.globalPosition().toPoint() - self.drag)
+            pointer, origin = self.drag
+            self.move(origin + (event.globalPosition().toPoint() - pointer))
 
     def mouseReleaseEvent(self, event):
-        if self.drag is not None:
+        if self.drag is not None and event.button() == Qt.LeftButton:
+            _, origin = self.drag
             self.drag = None
-            self.place(self.pos())
-            self.settings.setValue("origin", self.pos())
+            if self.pos() != origin:
+                self.save_placement()
 
     def wheelEvent(self, event):
         if self.s["locked"] or event.phase() == Qt.ScrollMomentum:

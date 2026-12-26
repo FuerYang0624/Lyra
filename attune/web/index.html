@@ -11,22 +11,22 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/assets/icons/attune_moon_ru.png">
 <link rel="icon" id="dynamicFavicon" href="/static/assets/icons/attune_moon_ru.png">
-<link rel="stylesheet" href="/static/style.css?v=30614">
+<link rel="stylesheet" href="/static/style.css?v=30615">
 <link rel="stylesheet" href="/static/update.css">
-<link rel="stylesheet" href="/static/review-like.css?v=30614">
-<link rel="stylesheet" href="/static/liked-comments.css?v=30614">
-<link rel="stylesheet" href="/static/discovery.css?v=30614">
+<link rel="stylesheet" href="/static/review-like.css?v=30615">
+<link rel="stylesheet" href="/static/liked-comments.css?v=30615">
+<link rel="stylesheet" href="/static/discovery.css?v=30615">
 <link rel="stylesheet" href="/static/recommendations.css">
-<link rel="stylesheet" href="/static/gallery.css?v=30614">
-<link rel="stylesheet" href="/static/landing.css?v=30614">
+<link rel="stylesheet" href="/static/gallery.css?v=30615">
+<link rel="stylesheet" href="/static/landing.css?v=30615">
 <link rel="stylesheet" href="/static/search-flow.css">
-<link rel="stylesheet" href="/static/timeline.css?v=30614">
-<link rel="stylesheet" href="/static/transport.css?v=30614">
+<link rel="stylesheet" href="/static/timeline.css?v=30615">
+<link rel="stylesheet" href="/static/transport.css?v=30615">
 <link rel="stylesheet" href="/static/support.css">
-<link rel="stylesheet" href="/static/moments.css?v=30614">
-<link rel="stylesheet" href="/static/identity.css?v=30614">
+<link rel="stylesheet" href="/static/moments.css?v=30615">
+<link rel="stylesheet" href="/static/identity.css?v=30615">
 <link rel="stylesheet" href="/static/surfaces.css">
-<link rel="stylesheet" href="/static/preferences.css?v=30614">
+<link rel="stylesheet" href="/static/preferences.css?v=30615">
 <link rel="stylesheet" href="/static/quality-compare.css">
 <link rel="stylesheet" href="/static/windows-frame.css">
 </head>
@@ -813,9 +813,7 @@
         <div class="dock-head-actions">
           <button class="icon-mini" id="sideLrcFontDown" title="缩小侧栏歌词字号">A−</button>
           <button class="icon-mini" id="sideLrcFontUp" title="放大侧栏歌词字号">A+</button>
-          <button class="icon-mini" id="lrcToolsBtn" title="多源快速重搜与歌词时间轴微调">
-            <svg class="sf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 1.8"/></svg>
-          </button>
+          <button class="icon-mini lyric-tools-btn" id="lrcToolsBtn" aria-controls="lrcToolsPop" title="换词与校时 · Shift + L 快速换词">换词</button>
           <button class="icon-mini" id="immersiveBtn" title="全屏沉浸视图 (F)">
             <svg class="sf" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
           </button>
@@ -824,16 +822,19 @@
           </button>
         </div>
       </div>
-      <!-- Clean Frosted Micro-Popover for Lyric Timeline Tuning (Hidden by default!) -->
-      <div class="lrc-tools-pop" id="lrcToolsPop" hidden>
-        <div class="ltp-row"><span id="lyricSourceTag">精准同步歌词</span><button type="button" class="link-btn" id="lyricRetryBtn">重新匹配</button></div>
+      <template id="lyricTools">
+        <div class="ltp-row"><strong>换词与校时</strong><button type="button" class="link-btn" data-rematch>重新匹配</button></div>
+        <div class="ltp-meta" role="status"></div>
+        <select class="ltp-btn" aria-label="歌词版本"></select>
+        <button type="button" class="ltp-alt-btn" title="Shift + L" hidden>换到下一版　Shift + L</button>
         <div class="ltp-step">
-          <button type="button" class="ltp-btn" id="lyricOffsetDown">-0.5s</button>
-          <button type="button" class="ltp-btn" id="lyricOffsetReset">0.0s</button>
-          <button type="button" class="ltp-btn" id="lyricOffsetUp">+0.5s</button>
+          <button type="button" class="ltp-btn" data-offset="-0.5" title="歌词延后 0.5 秒">−0.5 s</button>
+          <button type="button" class="ltp-btn" data-offset="0" title="重置歌词偏移">重置</button>
+          <button type="button" class="ltp-btn" data-offset="0.5" title="歌词提前 0.5 秒">+0.5 s</button>
         </div>
-        <button type="button" class="ltp-alt-btn" id="lyricCycleAltBtn" hidden>切换时间轴版本</button>
-      </div>
+        <div class="ltp-tip">Shift + 单击歌词，对齐此句</div>
+      </template>
+      <div class="lrc-tools-pop" id="lrcToolsPop" hidden></div>
       <div class="dock-pane active" id="paneLyrics">
         <div class="dock-now" id="dockNow" hidden>
           <div class="dock-now-cover" id="dockNowCover"></div>
@@ -1052,9 +1053,7 @@
       <svg class="sf" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
     </button>
     <div class="imm-top-actions">
-      <button class="immersive-icon-btn" id="immLyricSyncBtn" title="重新匹配多源歌词 / 切换时间轴 / 微调偏移">
-        <svg class="sf" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
-      </button>
+      <button class="immersive-icon-btn lyric-tools-btn" id="immLyricSyncBtn" aria-controls="immLyricPop" title="换词与校时 · Shift + L 快速换词">换词</button>
       <button class="immersive-icon-btn" id="immFxPickerBtn" title="播放页特效 · 单独保存" aria-label="播放页特效">
         <svg class="sf" viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19.5 10l-5.6 1.7L12 17l-1.9-5.3L4.5 10l5.6-1.7L12 3z"/><path d="M19 16l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4z"/></svg>
       </button>
@@ -1072,19 +1071,7 @@
   <div class="ctx-menu imm-more-menu" id="immMoreMenu" hidden></div>
 
   <!-- Full-Screen Quick Lyric Sync & Multi-Source Re-Match Popover -->
-  <div class="imm-tuning-pop imm-quick-pop" id="immLyricPop" hidden>
-    <div class="imm-tune-head">
-      <strong>歌词精准配准（简体优先）</strong>
-      <button type="button" class="link-btn" id="immLyricRetryBtn">多源重搜</button>
-    </div>
-    <div class="imm-pop-meta" id="immLyricSrcMeta">多源智能匹配中…</div>
-    <div class="ltp-step">
-      <button type="button" class="ltp-btn" id="immLrcOffDown">-0.5s</button>
-      <button type="button" class="ltp-btn" id="immLrcOffReset">0.0s</button>
-      <button type="button" class="ltp-btn" id="immLrcOffUp">+0.5s</button>
-    </div>
-    <button type="button" class="ltp-alt-btn" id="immLrcCycleAltBtn" hidden>切换备用歌词时间轴</button>
-  </div>
+  <div class="imm-tuning-pop imm-quick-pop" id="immLyricPop" hidden></div>
 
   <!-- Full-Screen Live FX Switcher Popover -->
   <div class="imm-tuning-pop imm-fx-pop" id="immFxPop" hidden>
@@ -1543,7 +1530,7 @@
         <div class="pref-row" style="border-top:none;padding-top:2px" id="prefDesktopLyricsRow">
           <div>
             <strong>无框悬浮桌面歌词</strong>
-            <small>悬停歌词使用快捷工具栏。滚轮调整字号，按住 Shift 滚动调整间距。</small>
+            <small>解锁后可将歌词拖到屏幕边缘或部分拖出屏幕，松手自动记住位置。悬停显示工具栏，滚轮调字号，按住 Shift 滚动调行距。</small>
           </div>
           <div style="display:flex;gap:6px;flex-shrink:0">
             <button type="button" class="btn-accent" id="prefToggleDesktopLyricsBtn">显示 / 隐藏</button>
@@ -1906,7 +1893,7 @@
         </div>
         <div class="about-footer">
           <div class="about-meta">
-            <strong>Attune · 知音 v3.6.14</strong>
+            <strong>Attune · 知音 v3.6.15</strong>
             <small id="updateStatusText">Attune: music that understands you. · Created by Fuer Yang · MIT License</small>
           </div>
           <div class="about-links">
@@ -2134,7 +2121,7 @@
             <span>GitHub 开源仓库</span>
           </a>
           <button type="button" class="btn-accent btn-xs" id="coffeeAutoUpdateBtn" hidden>一键自动更新</button>
-          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.6.14)</button>
+          <button type="button" class="btn-subtle" id="coffeeCheckUpdateBtn">检查更新 (v3.6.15)</button>
           <button type="button" class="btn-subtle" id="coffeeModalToggleBtn" title="控制左下角是否展示咖啡图标">隐藏左下角咖啡图标</button>
         </div>
         <span class="coffee-license-tag">MIT License · musicdl (PolyForm Noncommercial 1.0.0)</span>
@@ -2269,7 +2256,7 @@
 <!-- Live 4-Tier Playback Quality Switcher Popover -->
 <div class="play-qual-pop" id="playQualPop" hidden>
   <div class="pqp-head"><strong>在线播放音质</strong><small>选择偏好，实际音质取决于音源</small>
-    <button type="button" id="playOriginalBtn" hidden>恢复原速 · 关闭均衡器和频谱联动</button>
+    <button type="button" id="playOriginalBtn" hidden>恢复原速 · 关闭音效与频谱联动</button>
   </div>
   <button type="button" class="pqp-item" data-pq="standard"><div><strong>标准音质</strong><small>约 128 kbps · 省流优先</small></div><span class="pqp-tag">SQ-128</span></button>
   <button type="button" class="pqp-item active" data-pq="high"><div><strong>极高音质</strong><small>约 320 kbps · 均衡优先</small></div><span class="pqp-tag">HQ-320</span></button>
@@ -2358,19 +2345,19 @@
 <script src="/static/vendor/qrcode.js?v=204"></script>
 <script src="/static/quality-compare.js"></script>
 <script src="/static/updates.js"></script>
-<script src="/static/launch.js?v=30614"></script>
-<script src="/static/source-icons.js?v=30614"></script>
-<script src="/static/like-store.js?v=30614"></script>
-<script src="/static/liked-comments.js?v=30614"></script>
-<script src="/static/review-like.js?v=30614"></script>
-<script src="/static/timeline.js?v=30614"></script>
-<script src="/static/years.js?v=30614"></script>
-<script src="/static/space.js?v=30614"></script>
-<script src="/static/voyage.js?v=30614"></script>
-<script src="/static/weather.js?v=30614"></script>
-<script src="/static/fx.js?v=30614"></script>
-<script src="/static/photo_keywords.js?v=30614"></script>
-<script src="/static/gallery.js?v=30614"></script>
+<script src="/static/launch.js?v=30615"></script>
+<script src="/static/source-icons.js?v=30615"></script>
+<script src="/static/like-store.js?v=30615"></script>
+<script src="/static/liked-comments.js?v=30615"></script>
+<script src="/static/review-like.js?v=30615"></script>
+<script src="/static/timeline.js?v=30615"></script>
+<script src="/static/years.js?v=30615"></script>
+<script src="/static/space.js?v=30615"></script>
+<script src="/static/voyage.js?v=30615"></script>
+<script src="/static/weather.js?v=30615"></script>
+<script src="/static/fx.js?v=30615"></script>
+<script src="/static/photo_keywords.js?v=30615"></script>
+<script src="/static/gallery.js?v=30615"></script>
 <dialog id="playlistCreator" aria-labelledby="pcHeading">
   <form id="pcForm">
     <div class="pc-header">
@@ -2394,9 +2381,9 @@
   </form>
 </dialog>
 <script src="/static/search-flow.js"></script>
-<script src="/static/moments.js?v=30614"></script>
+<script src="/static/moments.js?v=30615"></script>
 <script src="/static/windows-frame.js"></script>
 <script src="/static/preferences-window.js"></script>
-<script src="/static/app.js?v=30614"></script>
+<script src="/static/app.js?v=30615"></script>
 </body>
 </html>

@@ -89,46 +89,47 @@ async function player() {
   await playAt(0,true);
   scheduleNextAudio();
   await settle();
-  check(calls.length===1 && prepared.join()==='qq:1' && store.history.length===1,'pending first address blocks later background work');
+  check(calls.length===1 && prepared[0]==='qq:1' && store.history.length===1,'first pending address has priority');
   const started=playAt(1,true);
   check(calls.length===2 && calls.at(-1)[1].ticket?.id==='qq:1','immediate handoff without 700ms waiting');
   release(true);
   await started;
   check(src==='mock:qq:1' && store.history.length===2,'consume in-flight query');
   await settle();
-  check(peak===1 && prepared.join()==='qq:1,qq:2,qq:3' && nextAddresses.length===2,'cellular prepares next two in order, no parallel requests');
+  check(peak<=3 && prepared.join()==='qq:1,qq:2,qq:3,qq:4,qq:5,qq:6' && nextAddresses.length===5,'cellular prepares next five in order with a bounded window');
   await playAt(2,true);
   await settle();
-  check(prepared.join()==='qq:1,qq:2,qq:3,qq:4' && calls.at(-1)[1].ticket.id==='qq:2','sliding window preserves the next address');
+  check(prepared.join()==='qq:1,qq:2,qq:3,qq:4,qq:5,qq:6,qq:7' && calls.at(-1)[1].ticket.id==='qq:2','sliding window preserves the other four addresses');
   conn.saveData=true; refreshWarmup();
   conn.effectiveType='2g'; conn.saveData=false; refreshWarmup();
   await settle();
-  check(!nextAddresses.length && prepared.length===4,'skip data saver and slow links');
+  check(!nextAddresses.length && prepared.length===7,'skip data saver and slow links');
   conn.effectiveType='3g';
   window.dispatchEvent(new Event('online'));
   await settle();
-  check(nextAddresses.length===2 && prepared.length===6,'resume after network recovery');
+  check(nextAddresses.length===5 && prepared.length===12,'resume after network recovery');
   ready=2;
   a.dispatchEvent(new Event('waiting'));
   await settle();
-  check(!nextAddresses.length && prepared.length===6,'pause during buffering');
+  check(nextAddresses.length===5 && prepared.length===12,'keep warm window and pause new work during buffering');
   ready=4;
   a.dispatchEvent(new Event('playing'));
   await settle();
-  check(nextAddresses.length===2 && prepared.length===8,'retry after buffering');
+  check(nextAddresses.length===5 && prepared.length===12,'no duplicate lookups after buffering');
   repeatMode='one';
   resetUpcoming();
   await settle();
-  check(!nextAddresses.length && prepared.length===8,'skip single repeat');
+  check(!nextAddresses.length && prepared.length===12,'skip single repeat');
   repeatMode='all';shuffleOn=true;resetUpcoming();
   const at=upcomingQueueIndex();
   await settle();
   const second = nextAddresses[1]?.track;
-  check(nextAddresses.length===2 && nextAddresses[0].track===queue[at] && at!==2 &&
-    second!==queue[at] && second!==queue[2],'shuffle follows two distinct prefetch decisions');
+  const third = nextAddresses[2]?.track;
+  check(nextAddresses.length===5 && nextAddresses[0].track===queue[at] && at!==2 &&
+    new Set([queue[2],...nextAddresses.map(slot=>slot.track)]).size===6,'shuffle follows five distinct prefetch decisions');
   playNext(false);
   await flush();
-  check(queue[upcomingQueueIndex()]===second,'shuffle preserves second draw across skip');
+  check(queue[upcomingQueueIndex()]===second && upcomingTracks()[1]===third,'shuffle preserves second and third draw across skip');
   check(qIdx===at && calls.length===4 && src==='mock:qq:'+at && calls.at(-1)[1].ticket.id===queue[at].id,'shuffle consumes prepared item');
   discardNextAudio();
   // Some players report a correct duration initially, then emit ended for a
@@ -153,7 +154,7 @@ async function player() {
   check(prepared.slice(before).join()==='qq:3,qq:4' && nextAddresses.every(slot=>freshAddress(slot,20000)),
     'one renewal near natural end for expired and expiring addresses');
   duration=200;
-  nextAddresses[0].started -= NEXT_AUDIO_TTL;
+  nextAddresses.find(slot=>slot.track===queue[3]).started -= NEXT_AUDIO_TTL;
   await playAt(3,true);
   check(!calls.at(-1)[1].ticket && calls.at(-1)[0]==='qq:3','expired links resolve again');
   await settle();
@@ -161,10 +162,26 @@ async function player() {
   await playAt(4,true);
   check(src==='mock:qq:999' && !calls.at(-1)[1].ticket,'same title, different recording cannot reuse a prepared URL');
   discardNextAudio();
+  // Five retained entries do not require five simultaneous lookups. Release
+  // a slow one at a time and verify that each vacant lane is refilled once.
+  const held=[];
+  E.prepareAddress=(t,q,signal)=>({
+    result:new Promise(done=>held.push({done,signal})),prefixUrl:'https://offline.invalid/'+t.id,
+  });
+  scheduleNextAudio();
+  await new Promise(done=>delay(done,350));
+  check(held.length===3 && nextAddresses.length===3,'three stalled addresses leave capacity for the playing song');
+  held[1].done(); await flush();
+  check(held.length===4,'one free lookup lane admits one additional song');
+  held[2].done(); await flush();
+  check(held.length===5 && nextAddresses.length===5,'fill the entire window without waiting on its first item');
+  discardNextAudio();
+  check(held.every(task=>task.signal.aborted),'abort outstanding and settled addresses on queue reset');
+  held.forEach(task=>task.done());
 }
 
 // Join the real resolver and the native bridge contract. Delay native work
-// indefinitely to catch a skip that accidentally awaits the 1 MiB transfer.
+// indefinitely to catch a skip that accidentally awaits the 3 MiB transfer.
 function bridge() {
   const log=window.log={warm:[],discard:[],probes:[],routes:[],catalog:[]};
   window.Capacitor={Plugins:{
@@ -204,18 +221,18 @@ async function prefixes() {
   check(!pick('kuwo',{data:{url:'https://offline.invalid/x',bitrate:56}}), 'spoken error');
   check(pick('migu',{data:{url:'http://offline.invalid/test'}})==='https://offline.invalid/test','matching scheme');
   check(!pick('qq',{data:{url:'file:///bad'}}) && pick('netease_direct',{url:'https://offline.invalid/test'}),'http only');
-  queue=Array.from({length:5},(_,i)=>({song_name:'Track '+i,singers:'Lab',id:'qq:'+i,qqMid:String(i),source:'qq',duration_sec:200}));
+  queue=Array.from({length:7},(_,i)=>({song_name:'Track '+i,singers:'Lab',id:'qq:'+i,qqMid:String(i),source:'qq',duration_sec:200}));
   mobPlayQual='high';
   await playAt(0,true);
   await tick();
-  check(log.warm.length===2 && log.warm.every((c,i)=>c.url.endsWith('/'+(i+1)+'.mp3')),'two native prefixes');
+  check(log.warm.length===5 && log.warm.every((c,i)=>c.url.endsWith('/'+(i+1)+'.mp3')),'five native prefixes');
   const [first,second]=log.warm;
   check(first.ticket && second.ticket && first.ticket!==second.ticket,'independent keys');
   await playAt(1,true);
   check(log.probes.at(-1).ticket===first.ticket && log.routes.at(-1).ticket===first.ticket &&
     log.routes.at(-1).url===first.url+'?cdn','same key and actual CDN redirect in decoder');
   await tick();
-  check(log.catalog.join()==='0,1,2,3' && log.warm.length===3 && log.discard.join()===first.ticket,'consume once, slide window');
+  check(log.catalog.join()==='0,1,2,3,4,5,6' && log.warm.length===6 && log.discard.join()===first.ticket,'consume once, slide window');
   await playAt(2,true);
   check(log.routes.at(-1).ticket===second.ticket && !paused,'immediate second skip');
   discardNextAudio();
@@ -232,6 +249,6 @@ async function prefixes() {
     await page.addInitScript(bridge);
     await page.reload();
     await page.evaluate(prefixes);
-    console.log('PASS mobile clip detection, bounded two-track prefetch, decoder handoff, data saver and shuffle');
+    console.log('PASS mobile clip detection, bounded five-track prefetch, decoder handoff, data saver and shuffle');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

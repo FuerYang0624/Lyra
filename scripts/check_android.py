@@ -110,7 +110,10 @@ def check_boot(apk):
         raise RuntimeError("Expected a disposable emulator")
     adb("install", "-r", str(apk))
     adb("shell", "appops", "set", APP_ID, "SYSTEM_ALERT_WINDOW", "allow")
-    status = adb("shell", "am", "start", "-W", "-S", "-n", f"{APP_ID}/.MainActivity")
+    # Exercise launcher resolution instead of bypassing the icon aliases with
+    # an explicit MainActivity launch. A missing alias could otherwise ship.
+    status = adb("shell", "am", "start", "-W", "-S", "-a", "android.intent.action.MAIN",
+                 "-c", "android.intent.category.LAUNCHER", "-p", APP_ID)
     if "Status: ok" not in status:
         raise RuntimeError(status)
     # The control acquires its accessible name after the player has booted.
@@ -122,9 +125,12 @@ def check_boot(apk):
     print("Installed APK, cold launch and navigation to Discover OK")
     tap("我的")
     tap("设置")
+    tap("网络与自检")
     tap("播放自检")
     wait_for_control("播放自检通过")
     print("Native offline WAV route, decoder and playback clock OK")
+    tap("返回设置")
+    tap("桌面歌词")
     tap("开启")
     tap("拖动调整位置，点击设置", suffix=True, overlay=True)
     tap("锁定", overlay=True)

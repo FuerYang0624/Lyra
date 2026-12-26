@@ -183,6 +183,7 @@ async function checkDirectDesktop(browser) {
     console.log('PASS missing downloaded file falls back to the same online recording');
 
     await page.evaluate(() => openSettingsOverlay());
+    await page.locator('#settingsIndex [data-pref="network"]').click({timeout:2500});
     await page.locator('#playbackTest').click({timeout:2500});
     await page.waitForFunction(() => $('#playbackTestResult')?.textContent.includes('播放自检通过'),
       null, {timeout:5000});

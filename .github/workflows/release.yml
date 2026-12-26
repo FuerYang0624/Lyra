@@ -6,6 +6,10 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      stage_release:
+        description: 'Build Windows, Linux and Android and tag release/vX.Y.Z after checks. Pair with a locally verified Mac DMG.'
+        type: boolean
+        default: false
       android_only:
         description: 'Build and test only the Android APK'
         required: false
@@ -22,7 +26,7 @@ permissions:
 
 jobs:
   build-macos:
-    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.stage_release)
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -100,37 +104,39 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: mobile/package-lock.json
       - name: Build Android Standalone APK via Capacitor
         working-directory: mobile
         run: |
-          npm install
+          npm ci --no-audit --no-fund
+          python3 ../scripts/check_android.py
+          python3 ../scripts/check_launcher.py
+          python3 ../scripts/check_audio_prefix.py
           npx cap add android
           npx cap sync android
+          python3 prepare_android.py
       - name: Configure native services and sign Android build
         working-directory: mobile
         env:
           ATTUNE_ANDROID_STORE_B64: ${{ secrets.ATTUNE_ANDROID_STORE_B64 }}
           ATTUNE_ANDROID_SIGNING_PASSWORD: ${{ secrets.ATTUNE_ANDROID_SIGNING_PASSWORD }}
         run: |
+          set -euo pipefail
+          trap 'rm -f "$GITHUB_WORKSPACE/mobile/android/app/attune-community.p12"' EXIT
           python3 - <<'PY'
-          import json, pathlib, re, shutil
-
-          # 1. Inject native Android plugin (Foreground Media Service, Horizontal Floating Lyrics, DownloadManager, In-App APK Updater, CORS-free audio fetch)
-          pkg_dir = pathlib.Path("android/app/src/main/java/io/github/fueryang0624/attune")
-          pkg_dir.mkdir(parents=True, exist_ok=True)
-          for src in pathlib.Path("android_native").glob("*.java"):
-              shutil.copy(src, pkg_dir / src.name)
-
-          # 2. Copy persistent 50-year PKCS12 signing keystore so all future versions can seamlessly upgrade in-place!
+          import json, pathlib, re
           import os, base64
           ks = pathlib.Path("android/app/attune-community.p12")
           ks.write_bytes(base64.b64decode(os.environ["ATTUNE_ANDROID_STORE_B64"], validate=True))
 
-          # 3. Patch android/app/build.gradle with monotonic versionCode, exact versionName, and persistent signingConfig
+          # Patch android/app/build.gradle with monotonic versionCode, exact versionName, and persistent signingConfig
           pkg_ver = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8")).get("version", "3.0.0")
           parts = [int(x) for x in re.findall(r"\d+", pkg_ver)[:3]]
           while len(parts) < 3:
@@ -159,79 +165,35 @@ jobs:
               1,
           )
           bg.write_text(bg_txt, encoding="utf-8")
-
-          # 4. Patch AndroidManifest.xml with required permissions (incl. REQUEST_INSTALL_PACKAGES!), cleartext support, and Media Playback Foreground Service
-          mf = pathlib.Path("android/app/src/main/AndroidManifest.xml")
-          txt = mf.read_text(encoding="utf-8")
-          perms = [
-              "android.permission.CAMERA",
-              "android.permission.ACCESS_WIFI_STATE",
-              "android.permission.ACCESS_NETWORK_STATE",
-              "android.permission.SYSTEM_ALERT_WINDOW",
-              "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-              "android.permission.POST_NOTIFICATIONS",
-              "android.permission.WAKE_LOCK",
-              "android.permission.REQUEST_INSTALL_PACKAGES",
-          ]
-          perm_xml = "\n".join(
-              f'    <uses-permission android:name="{p}" />'
-              for p in perms if p not in txt
-          )
-          if perm_xml:
-              txt = txt.replace("<application", perm_xml + "\n\n    <application", 1)
-          if "supports-screens" not in txt:
-              screens_xml = (
-                  '    <supports-screens android:smallScreens="true" android:normalScreens="true" '
-                  'android:largeScreens="true" android:xlargeScreens="true" android:anyDensity="true" />\n'
-              )
-              txt = txt.replace("<application", screens_xml + "\n    <application", 1)
-          if "usesCleartextTraffic" not in txt:
-              txt = txt.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
-          if "resizeableActivity" not in txt:
-              txt = txt.replace("<application", '<application android:resizeableActivity="true"', 1)
-          if "screenOrientation=" not in txt and "<activity" in txt:
-              txt = txt.replace("<activity", '<activity android:screenOrientation="unspecified"', 1)
-          if "AttuneBackgroundService" not in txt:
-              svc_xml = '        <service android:name=".AttuneBackgroundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>'
-              txt = txt.replace("</application>", svc_xml, 1)
-          mf.write_text(txt, encoding="utf-8")
-
-          # 5. Ensure FileProvider exposes app external Downloads folder so in-app APK install works cleanly on Android 7-15
-          fp_xml = pathlib.Path("android/app/src/main/res/xml/file_paths.xml")
-          fp_xml.parent.mkdir(parents=True, exist_ok=True)
-          if fp_xml.exists():
-              fp_txt = fp_xml.read_text(encoding="utf-8")
-              if "attune_updates" not in fp_txt:
-                  fp_txt = fp_txt.replace("</paths>", '    <external-files-path name="attune_updates" path="." />\n</paths>', 1)
-                  fp_xml.write_text(fp_txt, encoding="utf-8")
-          else:
-              fp_xml.write_text(
-                  '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n'
-                  '    <external-path name="my_images" path="." />\n'
-                  '    <external-files-path name="attune_updates" path="." />\n'
-                  '    <cache-path name="my_cache" path="." />\n'
-                  '</paths>\n',
-                  encoding="utf-8",
-              )
-
-          # 6. Replace default Capacitor launcher icons with Attune minimalist mountain-stream app icon
-          icon = pathlib.Path("www/icon.png")
-          if icon.exists():
-              for p in pathlib.Path("android/app/src/main/res").glob("mipmap-*/ic_launcher*.png"):
-                  shutil.copy(icon, p)
-              for xml_p in pathlib.Path("android/app/src/main/res").glob("mipmap-anydpi-v26/ic_launcher*.xml"):
-                  xml_p.unlink(missing_ok=True)
           PY
           unset ATTUNE_ANDROID_STORE_B64
-          cd android && chmod +x gradlew && ./gradlew assembleRelease
+          cd android
+          chmod +x gradlew
+          # Keep downloaded artifacts between retries. Don't retry compiler,
+          # configuration or signing errors as if they were network outages.
+          log="$RUNNER_TEMP/attune-gradle.log"
+          for delay in 20 60 0; do
+            if ./gradlew --max-workers=2 --console=plain assembleRelease 2>&1 | tee "$log"; then break; fi
+            if [ "$delay" = 0 ] || ! grep -Eiq 'Received status code (429|502|503|504)|Too Many Requests|Could not (GET|HEAD).*timed out' "$log"; then
+              exit 1
+            fi
+            echo "Dependency service unavailable, waiting ${delay}s before retry"
+            sleep "$delay"
+          done
           mkdir -p ../dist_android
           cp app/build/outputs/apk/release/app-release.apk ../dist_android/Attune-Android.apk
       - name: Verify release signature and bundled mobile assets
         run: |
+          set -euo pipefail
           apk=mobile/dist_android/Attune-Android.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify --verbose "$apk"
+          "$signer" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/attune-signature.txt"
+          # The public certificate fingerprint must match the previous release for in-place upgrades.
+          grep -Fix 'Signer #1 certificate SHA-256 digest: 5fdcc63a657d2a6f7f8018d550512ed02afd2fa9217925cc6adca8f85599f58e' "$RUNNER_TEMP/attune-signature.txt"
+          version=$(jq -er '.version' version.json)
+          code=$(awk -F. '{print $1 * 10000 + $2 * 100 + $3}' <<< "$version")
+          "$(dirname "$signer")/aapt" dump badging "$apk" > "$RUNNER_TEMP/attune-badging.txt"
+          grep -F "package: name='io.github.fueryang0624.attune' versionCode='$code' versionName='$version'" "$RUNNER_TEMP/attune-badging.txt"
           python3 scripts/check_android.py "$apk"
       - name: Install and open the signed APK offline on Android 15
         timeout-minutes: 15
@@ -357,6 +319,25 @@ jobs:
         with:
           name: Attune-iOS-IPA
           path: mobile/dist_ios/Attune-iOS-Unsigned.ipa
+
+  # Only this explicit manual mode prepares a tag without publishing. The
+  # workflow token avoids recursively triggering a second set of builds.
+  stage-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.stage_release && !inputs.android_only
+    needs: [build-windows, build-linux, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the checked release branch
+        run: |
+          set -euo pipefail
+          tag=$(jq -er '.tag' version.json)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF" == "refs/heads/release/$tag" ]]
+          [[ "$tag" == "v$(jq -er '.version' mobile/package.json)" ]]
+          git push origin "$GITHUB_SHA:refs/tags/$tag"
 
   publish-release:
     needs: [build-macos, build-windows, build-linux, build-android]

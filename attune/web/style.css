@@ -1824,9 +1824,20 @@ html[data-polarity="dark"] .t-btn.play{background:#FFFFFF !important;color:#1214
   border:1px solid var(--line-2);box-shadow:var(--shadow-lg);
   display:flex;flex-direction:column;gap:9px;animation:menuPop .14s cubic-bezier(.22,1,.36,1);
 }
-.ltp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted)}
-.ltp-row span{font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ltp-step{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
+.ltp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.ltp-meta,.ltp-tip{font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+.ltp-tip{opacity:.78}
+.ltp-step{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.ltp-step .ltp-btn{padding-inline:2px;white-space:nowrap;font-variant-numeric:tabular-nums}
+select.ltp-btn{width:100%;min-width:0;text-overflow:ellipsis;cursor:pointer}
+select.ltp-btn option{color:CanvasText;background:Canvas}
+#lrcToolsBtn,#immLyricSyncBtn{font-size:11.5px;font-weight:600;border-radius:10px;white-space:nowrap}
+#lyricsCol .dock-head-actions{gap:3px}
+#lyricsCol .dock-col-title{white-space:nowrap}
+#lrcToolsPop,#immLyricPop{max-height:calc(100% - 90px);overflow-y:auto;overscroll-behavior:contain}
+#immLyricPop{max-width:calc(100% - 52px)}
+#immLyricPop .link-btn{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.ltp-row .link-btn:disabled,.ltp-step .ltp-btn:disabled{opacity:.53;cursor:default}
 .ltp-btn,.ltp-alt-btn{
   padding:5px 8px;border-radius:8px;font-size:11.5px;font-weight:500;
   background:var(--surface-soft);border:1px solid var(--line);color:var(--text);transition:all .12s;

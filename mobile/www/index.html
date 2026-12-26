@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./update.css">
-  <link rel="stylesheet" href="./review-like.css?v=30614">
-<link rel="stylesheet" href="./liked-comments.css?v=30614">
+  <link rel="stylesheet" href="./review-like.css?v=30615">
+<link rel="stylesheet" href="./liked-comments.css?v=30615">
   <link rel="stylesheet" href="./search-flow.css">
 <link rel="stylesheet" href="./support.css">
   <link rel="stylesheet" href="./phone-theme.css">
@@ -189,7 +189,7 @@
         </header>
 
         <!-- Gestures are confined to the player. Buttons and scrubbing keep their native behavior. -->
-        <div class="sp-stage-card" id="spStageCard" aria-label="左右滑动切换页面，上下滑动切歌">
+        <div class="sp-stage-card" id="spStageCard" aria-label="左滑看歌词，再左滑看评论。上滑下一首，下滑上一首">
           <div class="sp-cover-wrap">
             <div id="playbackNotice" hidden>
               <strong id="playbackReason" role="status"></strong>
@@ -458,7 +458,7 @@
       </header>
 
       <nav class="listen-pages" aria-label="播放页面"></nav>
-      <div class="np-cmt-plats" id="npCmtPlats">
+      <div class="np-cmt-plats" id="npCmtPlats" role="group" aria-label="评论来源">
         <button type="button" class="active" data-mcplat="all">全网热评</button>
         <button type="button" data-mcplat="netease">网易云</button>
         <button type="button" data-mcplat="qq">QQ音乐</button>
@@ -483,17 +483,44 @@
   <!-- ==================================================================== -->
   <!-- SETTINGS FULL PAGE (Opened from 我的 Top-Right ≡ Menu)               -->
   <!-- ==================================================================== -->
-  <section class="subpage-overlay" id="settingsOverlay" hidden>
+  <section class="subpage-overlay" id="settingsOverlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
     <header class="spg-head">
       <button type="button" class="fo-icon-btn" id="settingsBackBtn" aria-label="返回">
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
-      <h2>设置</h2>
-      <span class="ver-pill" data-ver-text>v3.6.14</span>
+      <h2 id="settingsTitle" tabindex="-1">设置</h2>
     </header>
 
     <div class="spg-body">
-      <section class="card phone-palette" aria-labelledby="phoneThemeHeading">
+      <nav id="settingsIndex" aria-label="设置目录">
+        <h3>听歌</h3>
+        <button type="button" data-pref="audio" aria-label="播放与下载" aria-describedby="prefQuality">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7.5 5v14M12 2v20m4.5-15v10M21 9v6"/></svg>
+          <span>播放与下载</span><small id="prefQuality"></small>
+        </button>
+        <button type="button" data-pref="lyrics" aria-label="桌面歌词" aria-describedby="prefLyricsState">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3.5"/><path d="M6 10h12M6 14h6m3 0h3"/></svg>
+          <span>桌面歌词</span><small id="prefLyricsState"></small>
+        </button>
+        <button type="button" data-pref="network" aria-label="网络与自检" aria-describedby="prefNetworkHint">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r=".8" fill="currentColor"/></svg>
+          <span>网络与自检</span><small id="prefNetworkHint">待播预读</small>
+        </button>
+        <h3>应用</h3>
+        <button type="button" data-pref="appearance" aria-label="外观与图标" aria-describedby="prefTheme">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18m4-17v16m3-13v10"/></svg>
+          <span>外观与图标</span><small id="prefTheme"></small>
+        </button>
+        <button type="button" id="openSyncSubPageBtn" aria-label="多端同步" aria-describedby="prefSyncHint">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1 17.5h14.5"/><rect x="17" y="8.5" width="5" height="10.5" rx="1.3"/></svg>
+          <span>多端同步</span><small id="prefSyncHint">接力与备份</small>
+        </button>
+        <button type="button" data-pref="about" aria-label="更新与关于" aria-describedby="prefVersion">
+          <svg class="sf" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v-.3"/></svg>
+          <span>更新与关于</span><small id="prefVersion" data-ver-text>v3.6.15</small>
+        </button>
+      </nav>
+      <section class="phone-palette" data-settings-page="appearance" aria-labelledby="phoneThemeHeading" hidden>
         <div class="card-head">
           <h2 id="phoneThemeHeading">外观</h2>
           <div class="tone-tabs" role="group" aria-label="界面明暗">
@@ -503,9 +530,31 @@
           </div>
         </div>
         <div class="phone-swatches" role="group" aria-label="主题颜色"></div>
+        <!-- Application icons -->
+        <details id="mobIconCard" hidden open>
+          <summary>
+            <img data-app-icon src="./icon.png" alt="">
+            <span><strong>应用图标</strong><small id="mobIconDesc" aria-live="polite"></small></span>
+            <svg class="sf nec-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+          </summary>
+          <div id="mobIconGrid">
+            <div class="card-head">
+              <h2 id="mobIconTitle"></h2>
+              <small id="mobIconStatus" role="status">仅在应用内显示</small>
+              <button type="button" class="btn-ghost btn-sm" id="mobIconRetry" hidden>重试同步</button>
+            </div>
+            <div id="mobIconColors"></div>
+            <details id="mobIconArchive" hidden>
+              <summary>
+                <strong>往期图标</strong><small id="mobIconArchiveStatus"></small>
+                <svg class="sf nec-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+              </summary>
+              <div class="mob-icon-row"></div>
+            </details>
+          </div>
+        </details>
       </section>
-      <details class="card pref-fold" id="mobileAudioSettings">
-        <summary>播放与下载<small>音质、倍速、车载</small></summary>
+      <section id="mobileAudioSettings" data-settings-page="audio" hidden>
         <div class="set-row">
           <div><strong>启动时自动播放</strong><small>从上次听到的位置继续</small></div>
           <input type="checkbox" role="switch" id="launchPlay" aria-label="启动时自动播放">
@@ -540,13 +589,8 @@
           <div><strong>车载模式</strong><small>横屏显示大号播放控件</small></div>
           <button type="button" class="btn-ghost btn-sm" id="mobCarModeBtn">进入车载</button>
         </div>
-      </details>
-      <!-- Desktop lyrics -->
-      <div class="card" id="mobDeskLrcCard">
-        <div class="card-head">
-          <h2>桌面歌词</h2>
-          <small id="mobDeskLrcHint">轻点歌词即可调整</small>
-        </div>
+      </section>
+      <div id="mobDeskLrcCard" data-settings-page="lyrics" hidden>
         <div class="set-row">
           <div><strong>悬浮显示</strong><small id="mobDeskLrcState"></small></div>
           <button type="button" class="btn-primary btn-sm" id="mobDeskLrcToggle">开启</button>
@@ -559,7 +603,7 @@
             <span id="mobDeskLrcLockLbl">未锁定</span>
           </button>
         </div>
-        <details class="pref-fold" id="lyricAppearance">
+        <details class="pref-fold" id="lyricAppearance" open>
           <summary>排版、字号与配色</summary>
         <div id="mobDeskSample" aria-label="歌词排版预览">
           <div id="samplePrev">远山渐入夜</div>
@@ -619,55 +663,35 @@
         </div>
         </details>
       </div>
-      <div class="card" id="playbackTestCard" hidden>
-        <div class="set-row">
-          <div>
-            <strong>音频通道</strong>
-            <small id="playbackTestResult" aria-live="polite">用本机静音样本检测解码与播放进度</small>
+      <div data-settings-page="network" hidden>
+        <div id="playbackTestCard" hidden>
+          <div class="set-row">
+            <div>
+              <strong>音频通道</strong>
+              <small id="playbackTestResult" aria-live="polite">用本机静音样本检测解码与播放进度</small>
+            </div>
+            <button type="button" class="btn-ghost btn-sm" id="playbackTest">播放自检</button>
           </div>
-          <button type="button" class="btn-ghost btn-sm" id="playbackTest">播放自检</button>
         </div>
+        <details class="net-test">
+          <summary>网络自检</summary>
+          <section id="queueWarmCheck" hidden>
+            <div>
+              <strong>待播预读</strong>
+              <button type="button" id="refreshWarmCheck" class="btn-ghost btn-sm">刷新</button>
+            </div>
+            <small id="queueWarmResult" role="status"></small>
+          </section>
+          <p>检查当前网络、搜索、首屏榜单和评论。只查询固定的公开数据，不上传歌单或播放记录，不下载音频。</p>
+          <button type="button" id="testNetwork" class="btn-ghost btn-sm">开始检测</button>
+          <div id="connectionResult" role="status"></div>
+        </details>
       </div>
-      <details class="card net-test">
-        <summary>网络自检</summary>
-        <p>检查当前网络、搜索、首屏榜单和评论。只查询固定的公开数据，不上传歌单或播放记录，不下载音频。</p>
-        <button type="button" id="testNetwork" class="btn-ghost btn-sm">开始检测</button>
-        <div id="connectionResult" role="status"></div>
-      </details>
-      <button type="button" class="nav-entry-card" id="openSyncSubPageBtn">
-        <div class="nec-icon">
-          <svg class="sf" viewBox="0 0 24 24"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1 17.5h14.5"/><rect x="17" y="8.5" width="5" height="10.5" rx="1.3"/></svg>
+      <div data-settings-page="about" hidden>
+        <div class="about-heading">
+          <img data-app-icon src="./icon.png" alt="" width="68" height="68">
+          <strong>Attune · 知音</strong><small data-ver-text>v3.6.15</small>
         </div>
-        <div class="nec-txt">
-          <strong>多端同步与电脑接力</strong>
-          <small>扫码接力、同步歌单与备份</small>
-        </div>
-        <svg class="sf nec-chev" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
-      </button>
-
-      <!-- Application icons -->
-      <details class="card" id="mobIconCard" hidden>
-        <summary>
-          <img data-app-icon src="./icon.png" alt="">
-          <span><strong>应用内图标</strong><small id="mobIconDesc" aria-live="polite"></small></span>
-          <svg class="sf nec-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
-        </summary>
-        <div id="mobIconGrid">
-          <div class="card-head"><h2 id="mobIconTitle"></h2><small>手机桌面图标保持不变</small></div>
-          <div id="mobIconColors"></div>
-          <details id="mobIconArchive" hidden>
-            <summary>
-              <strong>往期图标</strong><small id="mobIconArchiveStatus"></small>
-              <svg class="sf nec-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
-            </summary>
-            <div class="mob-icon-row"></div>
-          </details>
-        </div>
-      </details>
-
-      <!-- 5. Version Update, Coffee & Legal Disclaimer -->
-      <div class="card">
-        <div class="card-head"><h2>更新与关于</h2><small data-ver-text>v3.6.14</small></div>
         <div class="set-row update-row">
           <div>
             <strong>自动提醒新版本</strong>
@@ -683,11 +707,11 @@
           <small id="mobUpdateProgText">准备下载安装包…</small>
         </div>
         <div class="set-row" style="margin-top:6px">
-          <div><strong>关于 Attune 知音 · 请作者喝杯咖啡</strong><small>Fuer Yang · MIT 开源免费无广告</small></div>
+          <div><strong>请作者喝杯咖啡</strong><small>Fuer Yang · MIT 开源项目</small></div>
           <button type="button" class="btn-ghost btn-sm" id="mobCoffeeBtn">查看</button>
         </div>
         <p class="disclaimer-sm">
-          免责声明：本软件为非商业个人音频管理与技术学习工具，不托管或分发任何受版权保护的音频文件；在线数据著作权归原平台与权利人所有，本地缓存请于 24 小时内删除，请支持正版音乐。
+          知音用于非商业个人音频管理与技术学习，不托管或分发受版权保护的音频。在线数据权利归原平台与权利人所有。请支持正版音乐，并在 24 小时内删除本地缓存。
         </p>
       </div>
     </div>
@@ -696,35 +720,35 @@
   <!-- ==================================================================== -->
   <!-- SECONDARY SUB-PAGE: 多端同步与播放接力 (Inside Settings "次级目录")    -->
   <!-- ==================================================================== -->
-  <section class="subpage-overlay" id="syncSubOverlay" hidden>
+  <section class="subpage-overlay" id="syncSubOverlay" aria-label="多端同步" role="dialog" aria-modal="true" hidden>
     <header class="spg-head">
       <button type="button" class="fo-icon-btn" id="syncSubBackBtn" aria-label="返回设置">
         <svg class="sf" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
-      <h2>多端同步与电脑接力</h2>
+      <h2 tabindex="-1">多端同步</h2>
       <button type="button" class="pill-action-btn" id="syncSubScanBtn">扫一扫</button>
     </header>
 
     <div class="spg-body">
       <div class="card">
         <div class="card-head">
-          <h2>同 Wi-Fi 局域网秒连电脑</h2>
+          <h2>连接电脑</h2>
           <small id="mobLocalIpBadge">零账号 · 无损合并</small>
         </div>
         <p class="muted-sm" style="line-height:1.5;margin-bottom:10px">
-          将手机与 Mac / Windows / Linux 电脑连接同一 Wi-Fi，点击「雷达搜电脑」或右上角「扫一扫」扫描电脑同步页二维码，即可双向无损合并收藏、歌单、历史与我的评论。
+          手机和电脑连接同一 Wi-Fi，在电脑上打开「多端同步」。可自动搜索或扫码，同步收藏、歌单、历史和评论。
         </p>
 
         <button type="button" class="btn-primary full-w-btn" id="autoScanLanBtn">
           <svg class="sf" viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 12l6-6"/></svg>
-          <span>雷达自动搜索局域网电脑并同步</span>
+          <span>自动搜索电脑并同步</span>
         </button>
 
         <!-- Discovered LAN Computers List -->
         <div class="lan-hosts-box" id="discoveredLanHosts" hidden></div>
 
         <form id="syncLanForm" class="inline-form" style="margin-top:10px">
-          <input id="lanUrlInp" type="text" placeholder="或输入电脑快连短码（如 1.8）或 IP 地址">
+          <input id="lanUrlInp" type="text" placeholder="电脑短码或 IP 地址">
           <button type="submit" class="btn-ghost btn-sm" id="syncLanBtn">连接同步</button>
         </form>
 
@@ -732,7 +756,7 @@
           <button type="button" class="btn-ghost btn-sm" id="handoffPullBtn">接力电脑正在播放</button>
           <button type="button" class="btn-ghost btn-sm" id="handoffPushBtn">推送当前曲目到电脑</button>
         </div>
-        <div id="syncNote" class="sync-status-note">准备就绪：智能合并两端数据，绝不覆盖已有收藏。</div>
+        <div id="syncNote" class="sync-status-note">同步时会合并两端的收藏。</div>
       </div>
 
       <div class="card">
@@ -1031,7 +1055,7 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <img data-app-icon src="./icon.png" alt="Attune" style="width:40px;height:40px;border-radius:10px">
         <div>
-          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.14</span></h3>
+          <h3 style="margin:0">Attune · 知音 <span data-ver-text>v3.6.15</span></h3>
           <small class="muted-sm">Attune: music that understands you.</small>
         </div>
       </div>
@@ -1134,11 +1158,11 @@
   <script src="./icons/catalog.js"></script>
   <script src="./quality-compare.js"></script>
 <script src="./updates.js"></script>
-  <script src="./launch.js?v=30614"></script>
-  <script src="./source-icons.js?v=30614"></script>
-  <script src="./like-store.js?v=30614"></script>
-<script src="./liked-comments.js?v=30614"></script>
-<script src="./review-like.js?v=30614"></script>
+  <script src="./launch.js?v=30615"></script>
+  <script src="./source-icons.js?v=30615"></script>
+  <script src="./like-store.js?v=30615"></script>
+<script src="./liked-comments.js?v=30615"></script>
+<script src="./review-like.js?v=30615"></script>
   <script src="./timeline.js"></script>
   <script src="./search-flow.js"></script>
   <script src="./app.js"></script>

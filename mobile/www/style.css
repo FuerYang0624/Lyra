@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Attune · 知音 Mobile Design System v3.6.14
+   Attune · 知音 Mobile Design System v3.6.15
    - 3-Entry Architecture: 发现 · [Immersive Vertical Player / Play Ring] · 我的
    - Opaque phone themes + Full-Screen Lyrics & Comments
    - Responsive Auto-Adaptation across Phone & Tablet Split Layouts
@@ -862,30 +862,12 @@ body:not([data-active-tab="player"]) .stb-music-pill { display: inline-flex; }
 }
 .spg-head h2 { margin: 0; font-size: 17px; font-weight: 700; flex: 1; }
 .spg-head .fo-icon-btn { color: var(--text); }
-.ver-pill {
-  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
-  background: var(--surface-2); color: var(--muted);
-}
 .spg-body {
   flex: 1; overflow-y: auto; padding: 14px 16px calc(var(--safe-b) + 28px);
   max-width: 720px; width: 100%; margin: 0 auto;
   display: flex; flex-direction: column; gap: 12px;
 }
 
-.nav-entry-card {
-  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
-  padding: 14px; border-radius: 16px;
-  background: linear-gradient(135deg, rgba(150, 172, 243, 0.14), var(--surface));
-  border: 1px solid rgba(150, 172, 243, 0.32);
-}
-.nec-icon {
-  width: 40px; height: 40px; border-radius: 11px; flex-shrink: 0;
-  background: rgba(150, 172, 243, 0.18); color: var(--accent);
-  display: grid; place-items: center;
-}
-.nec-txt { flex: 1; min-width: 0; }
-.nec-txt strong { display: block; font-size: 15px; font-weight: 700; }
-.nec-txt small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .nec-chev { width: 18px; height: 18px; color: var(--muted); }
 
 .card {
@@ -1514,9 +1496,6 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
   .sp-stage-card,.stb-play-ring,.sp-seek-range::-webkit-slider-thumb {transition:none}
 }
 
-/* Horizontal chip strips remain their own native scroll containers. */
-#discoverHomeArea,#searchResultsArea,#discoverSecTabs {touch-action:pan-y pinch-zoom}
-
 /* On phones the same three destinations stay available during a search. */
 .discover-head {
   position:sticky;top:calc(-10px - var(--safe-t));z-index:4;
@@ -1636,8 +1615,10 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
 .listen-pages [aria-current=page] {color:var(--text);font-weight:660}
 .listen-pages [aria-current=page]::after {
   content:"";position:absolute;bottom:3px;left:50%;margin-left:-8px;
-  width:16px;height:2.5px;border-radius:2px;background:var(--accent)
+  width:16px;height:2.5px;border-radius:2px;background:var(--accent);
+  transform:translate3d(var(--tab-preview,0px),0,0)
 }
+.listen-pages:not(.following-drag) [aria-current=page]::after {transition:transform .15s ease-out}
 @media (max-width:374px) {
   .sp-topbar .listen-pages {gap:0}
   .sp-topbar .listen-pages button {min-width:40px}
@@ -1647,11 +1628,20 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
   .sp-topbar .listen-pages button {min-width:34px;font-size:13px}
   .sp-topbar .sp-top-ico {width:10vw}
 }
-#playerSwipeStage, .fo-inner, #npLrcScroll, #npCmtList, #queueList {touch-action:pan-y pinch-zoom}
-#spStageCard.following-drag,.fo-inner.following-drag,#queueSheet .queue-panel.following-drag {transition:none}
+#playerSwipeStage, #npLrcScroll, #npCmtList, #queueList {touch-action:pan-y pinch-zoom}
+.fl-tools-strip, .np-cmt-plats {touch-action:pan-x}
+/* During a swipe keep the adjacent page mounted behind the top sheet.
+   Only the current page is interactive until the finger lifts. */
+.full-overlay.paging {display:flex!important}
+.full-overlay.paging[hidden] {pointer-events:none}
+.full-overlay.paging .fl-song-chip:not(:has(img))::before,
+.full-overlay.paging .fc-top:not(:has(img))::before {
+  content:"";width:38px;height:38px;flex:none;border-radius:8px;background:var(--surface-2);
+}
+#spStageCard.following-drag,#npLrcScroll.following-drag,#npCmtList.following-drag,#queueSheet .queue-panel.following-drag {transition:none}
 .fl-top,.fc-top {padding-bottom:4px;gap:6px}
-.fl-top .fl-song-chip {gap:8px}
-.fl-top .fl-song-chip img {width:38px;height:38px}
+.fl-top .fl-song-chip,.fc-top {gap:8px}
+#flCoverImg {width:38px;height:38px;flex:none;object-fit:cover;border-radius:8px}
 .fo-inner {padding-top:calc(var(--safe-t) + 10px)}
 .fo-inner .listen-pages {order:-1;margin:0 0 12px}
 #flCloseBtn,#fcCloseBtn,#npCmtReload {
@@ -1663,17 +1653,21 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
   .fo-inner .listen-pages {gap:0}
   .fo-inner .listen-pages button {min-width:40px}
 }
-.fo-inner {transition:transform .18s ease-out}
+#npLrcScroll,#npCmtList {transition:transform .16s ease-out}
 #fullCommentsOverlay {backdrop-filter:none}
 #fullLyricsOverlay .fl-tools-strip {gap:4px;padding:0 0 8px}
 #fullLyricsOverlay .fl-tools-strip button {min-height:36px;padding-inline:8px}
 #npCmtList {gap:0;overscroll-behavior:contain}
 #fullCommentsOverlay #npCmtList .m-cmt {padding:7px 2px 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
 #npCmtList .m-cmt-top {margin-bottom:0}
-#npCmtList .m-cmt-body {padding-left:34px}
+#npCmtList .m-cmt-av-txt {position:relative;flex:none}
+#npCmtList .m-cmt-av-txt img {position:absolute;inset:0}
+#npCmtList .m-cmt:not(.is-mine) .m-cmt-body {padding-left:33px}
+#npCmtList .m-cmt-reply {margin-left:33px}
 #npCmtList .m-cmt-like-btn {margin-inline-end:-6px}
-#npCmtPlats {padding-bottom:6px;scrollbar-width:none}
-#npCmtPlats button {min-height:34px}
+#npCmtPlats {padding:8px 0;scrollbar-width:none}
+#npCmtPlats button {min-height:36px;background:transparent;color:var(--muted);font-weight:500}
+#npCmtPlats button.active {background:var(--surface-2);color:var(--text);font-weight:650}
 #queueSheet .queue-panel {max-width:620px;margin:auto;backdrop-filter:none;background:var(--bg)}
 #queueList {overscroll-behavior:contain}
 #queueList [data-queue-slot] {flex:none;height:62px}
@@ -1685,6 +1679,7 @@ body[data-active-tab=player] .toast {bottom:calc(var(--nav-h) + var(--nav-lift) 
   .fo-inner .listen-pages button {min-height:35px}
   .fl-bottom {padding-top:4px}
   .np-cmt-composer {padding-top:6px}
+  #npCmtPlats {padding:0}
   #npLrcScroll {padding-block:16px 45vh}
 }
 body[data-active-tab=player] #tabbar .stb-play-ring {
@@ -1696,7 +1691,24 @@ body[data-active-tab=player] #tabbar .stb-skip svg {width:28px;height:28px}
 body[data-active-tab=player] #tabbar .stb-side {font-size:12px;color:var(--muted);font-weight:500}
 #npPlayBtn polygon {stroke:currentColor;stroke-width:1.4;stroke-linejoin:round}
 #tabbar .stb-skip:active {background:none;color:var(--accent)}
-#npLiveLrc .sp-l1 {font-weight:470;letter-spacing:.01em}
+#npLiveLrc .sp-l1 {font-weight:540;letter-spacing:.01em}
+#npLiveLrc .sp-l2 {color:color-mix(in srgb,var(--muted) 78%,var(--text))}
+/* Keep the lyric pair together. Let the artwork absorb changes in height,
+   so controls stay still through intros, instrumental breaks and translations. */
+@media (orientation:portrait) {
+  #npLiveLrc {
+    margin-bottom:clamp(10px,5.2vh - 20px,32px);
+    gap:clamp(3px,.65vh,7px);
+    min-height:max(48px,calc(clamp(16px,4.5vw,20px) * 2.7 + 9px));
+  }
+}
+@media (orientation:portrait) and (max-height:690px) {
+  .sp-stage-card {padding-top:12px;gap:10px}
+  #npLiveLrc {min-height:46px;margin-bottom:10px}
+}
+@media (orientation:landscape) and (min-width:560px) {
+  #npLiveLrc {margin-bottom:clamp(8px,3vh,20px)}
+}
 #viewPlayer .sp-title-line h1 {font-weight:650;letter-spacing:0}
 #viewPlayer .sp-artist-btn {text-align:left}
 @media(max-width:359px) {
@@ -1759,6 +1771,9 @@ body[data-active-tab=player] #tabbar .stb-side {font-size:12px;color:var(--muted
   margin: 5px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.6;
 }
 .net-test summary { font-weight:600; cursor:pointer; padding:4px 0; }
+#queueWarmCheck {margin:6px 0 12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#queueWarmCheck > div {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
+#queueWarmResult {display:block;color:var(--muted);font-size:13px;line-height:1.7;white-space:pre-line;font-variant-numeric:tabular-nums}
 #connectionResult > div {
   display:flex; justify-content:space-between; align-items:center; gap:12px;
   border-bottom:1px solid var(--line); font-size:14px; padding:10px 0;
