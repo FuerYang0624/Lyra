@@ -105,17 +105,31 @@ def tap(name, **options):
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
+def launch_from_home():
+    # Launcher aliases advertise LAUNCHER, not DEFAULT. Query them like a
+    # launcher does and start the enabled component, not an implicit intent.
+    intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+    try:
+        entries = adb("shell", "cmd", "package", "query-activities", "--components",
+                      *intent, "-p", APP_ID).splitlines()
+        if len(entries) != 1 or not re.fullmatch(
+            rf"{re.escape(APP_ID)}/(?:{re.escape(APP_ID)})?\.Launcher\.[a-z0-9_]+", entries[0]
+        ):
+            raise RuntimeError(f"Expected one enabled Attune launcher icon, got {entries!r}")
+        print("Launching home screen icon", entries[0])
+        status = adb("shell", "am", "start", "-W", "-S", *intent, "-n", entries[0])
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"Launcher check failed: {exc.output}") from exc
+    if "Status: ok" not in status:
+        raise RuntimeError(status)
+
+
 def check_boot(apk):
     if not any(adb("shell", "getprop", prop) == "1" for prop in ("ro.boot.qemu", "ro.kernel.qemu")):
         raise RuntimeError("Expected a disposable emulator")
     adb("install", "-r", str(apk))
     adb("shell", "appops", "set", APP_ID, "SYSTEM_ALERT_WINDOW", "allow")
-    # Exercise launcher resolution instead of bypassing the icon aliases with
-    # an explicit MainActivity launch. A missing alias could otherwise ship.
-    status = adb("shell", "am", "start", "-W", "-S", "-a", "android.intent.action.MAIN",
-                 "-c", "android.intent.category.LAUNCHER", "-p", APP_ID)
-    if "Status: ok" not in status:
-        raise RuntimeError(status)
+    launch_from_home()
     # The control acquires its accessible name after the player has booted.
     tap("切换为静态封面")
     tap("切换为黑胶唱片")
