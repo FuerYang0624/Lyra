@@ -1,120 +1,56 @@
 <div align="center">
-  <img src="desktop/macos/icons/attune_moon_ru.png" width="84" height="84" alt="知音，天青色的音符与一轮明月">
+  <img src="desktop/macos/icons/attune_moon_ru.png" width="76" height="76" alt="知音图标">
   <h1>Attune · 知音</h1>
-  <p><em>山水之间，有人听懂了弦外之音。</em></p>
-  <p>一款免费的个人音乐播放器，把本地曲库、不同平台的歌单，以及听歌时写下的话，收在一处。</p>
-  <p><a href="https://github.com/FuerYang0624/Attune/releases/latest"><strong>下载知音</strong></a> · <a href="#安装与升级">安装与升级</a> · <a href="docs/GUIDE.md">使用手册</a> · <a href="mobile/MOBILE_GUIDE.md">手机端</a> · <a href="#使用与权利声明">使用声明</a> · <a href="README_EN.md">English</a></p>
+  <p>一款可以播放本地音乐、导入多个平台歌单的免费播放器。没有广告，不用注册。</p>
+  <p><a href="https://github.com/FuerYang0624/Attune/releases/latest">最新正式版</a> · <a href="docs/GUIDE.md">使用手册</a> · <a href="mobile/MOBILE_GUIDE.md">手机端</a> · <a href="https://github.com/FuerYang0624/Attune/issues">反馈问题</a> · <a href="README_EN.md">English</a></p>
 </div>
-
-![烟波一叶，江上有舟，远山入水](attune/web/assets/moments/jadewater.svg)
-
-## 琴弦之外
-
-伯牙鼓琴，心里想着山。弦上不过几个起落，钟子期已听见山势巍巍。少顷，琴意一转，子期又听见了浩荡的流水。
-
-读[《吕氏春秋·本味》](https://zh.wikisource.org/zh-hans/呂氏春秋/卷十四)时，我常常想起那一声「善哉」。说出这两个字以前，两个人之间，想必有过一段很长、很好的安静。
-
-我们也有过这样的时刻。夜里收到朋友发来的一首歌，前后没有一句话。听到一半，忽然明白他为什么选了这一首。
-
-再过几年，聊天记录往上翻不到头，分享的链接早已失效。歌名忘了，还记得前奏里那一阵掌声，记得车窗外的雨，或是评论里一个陌生人说起故乡。想找回那首歌时，手里常常只剩下这些零碎的线索。
-
-我做知音，起初是为了把散落在硬盘和几个音乐平台上的收藏整理好。后来，慢慢给它添了听歌随笔、赞过的评论、按年份翻阅的唱片。音乐可以一遍遍重放，人却只在某一个晚上，第一次听见它。我想给那个晚上也留个位置。
-
-### 图标里的山水
-
-> 惟江上之清风，与山间之明月，耳得之而为声，目遇之而成色，取之无禁，用之不竭，是造物者之无尽藏也。
->
-> —— 苏轼[《前赤壁赋》](https://zh.wikisource.org/zh-hans/前赤壁賦)
-
-画图标时，我把一枚音符折成了山的轮廓。天青色沿着山脊流下来，到低处便成了水。右上角一轮小小的月，水面两道细纹，留给看不见的风。
-
-## 可以用知音做什么
-
-### 找到记忆里的那个版本
-
-一次搜索可以查看多个来源的歌曲和歌单。遇到同名曲目，可按歌手、专辑和时长比对录音，再从播放栏切换来源。录音室版很干净，但有时候，想听的恰好是某场演唱会结束前，观众久久不肯停下的掌声。
-
-- **听清自己选的是哪一版。** 播放栏左侧查看音质，右侧切换音源。选择的档位和实际播放规格分开显示。能识别时会列出编码、位深和采样率，Mac 还会显示系统输出。想听出区别，可以锁定同一平台的同一首，边切换边看「本曲切换记录」。换源后歌词会随录音重新定位。
-- **顺着一首歌往回找。** 从自己的歌单开始播放，按定位按钮可以回到原来的位置。无法确定来源时，打开当前播放队列。
-
-### 给散落的收藏安个家
-
-- **本地音乐与 NAS。** 可以直接读取已有音乐文件夹。换硬盘时，可只切换目录，也可复制或迁移音乐和配套的歌词文件。
-- **跨平台歌单。** 在「我的歌单」旁点加号，粘贴一条或多条公开歌单链接。可以逐条重试导入失败的歌单，再把喜欢的曲目编进自己的收藏。导入的是曲目信息，原平台下架的录音未必还能播放。
-- **手机与电脑接力。** 同一可信网络下扫码配对，合并歌单、收藏、播放历史和随笔，或把当前播放交给另一台设备。跨网络可选用自己的 WebDAV 或私密 GitHub Gist，电脑端也支持 Supabase。同步记录与传送音乐文件是两件事，接收端仍需能访问相应音源。
-
-### 留住听歌时的一句话
-
-桌面歌词支持单行、双行和三行。可以让上一句慢慢淡出，让下一句提早浮现。文字大小、间距、对齐和时间偏移都能调整。想写点什么，就在评论栏留一则带时间的随笔。
-
-给一条评论点亮爱心，它会和自己的随笔一起收进「我的评论」。切到「赞过的」，就能回看或逐条移除。可以按原文、歌名、作者、平台或日期查找。点赞时如果正在听这首歌，还能从当时那一秒接着听。**这些点赞保存在本机，不会替你向原平台发送点赞。**
-
-### 不知道听什么时
-
-「为你推荐」能从熟悉的歌手出发，也可以多听一些新面孔。出门前选一段 15、30 或 45 分钟的「随身听」。想看看大家最近都在听什么，可以在热榜里对照不同平台的名次，或单独按某个平台的顺序听。
-
-桌面端的「音乐时光机」从 1998 年开始，按年翻阅 Hit FM 年度百首单曲。选一年的刻度，从封面认出一首旧歌，再听听那一年紧挨着它的下一首。
-
-知音没有广告，无需注册知音账号。[使用手册](docs/GUIDE.md)里还有快捷键、手机手势、同步和音质排查方法。
 
 ## 安装与升级
 
-在[最新正式版](https://github.com/FuerYang0624/Attune/releases/latest)页面展开 **Assets**，按设备选择安装包。安装包自带运行环境，无需另装 Python。GitHub 自动生成的 `Source code` 压缩包供开发使用。
+| 设备 | 下载 4.0.0 | GitHub 慢时 | 安装 |
+| --- | --- | --- | --- |
+| Mac · Apple 芯片，macOS 15 起 | [DMG](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-macOS-arm64.dmg) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-macOS-arm64.dmg) | 打开后把 Attune 拖进「应用程序」 |
+| Windows 10 / 11 · x64 | [EXE](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Windows-x64.exe) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Windows-x64.exe) | 双击运行，手动安装只需 EXE |
+| Android | [APK](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Android.apk) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Android.apk) | 在手机上打开，可覆盖安装旧正式版 |
+| Linux · x86_64 | [tar.gz](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Linux-x86_64.tar.gz) | [备用下载](https://gh-proxy.com/https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Linux-x86_64.tar.gz) | 解压后运行 `./Attune/Attune` |
 
-| 设备 | 应下载的文件 |
-| --- | --- |
-| Mac，Apple 芯片 | `Attune-macOS-arm64.dmg` |
-| Windows 10 / 11，64 位 x86 | `Attune-Windows-x64.exe` |
-| Linux，x86_64 桌面 | `Attune-Linux-x86_64.tar.gz` |
-| Android 手机或平板 | `Attune-Android.apk` |
+备用下载由第三方 gh-proxy.com 转发。安装前请与 [GitHub 正式版](https://github.com/FuerYang0624/Attune/releases/tag/v4.0.0) 上同名文件的 SHA-256 核对。iPhone 和 iPad 可用 [Safari 连接电脑端](mobile/MOBILE_GUIDE.md)。
 
-### macOS
+<details>
+<summary><strong>Mac 第一次打开提示“无法验证开发者”怎么办？</strong></summary>
 
-1. 在「关于本机」确认芯片和系统版本。当前提供 Apple 芯片版本。若应用图标带有禁止符号，请核对芯片架构与安装包的最低系统要求。
-2. 打开 DMG，把 **Attune** 拖入「应用程序」。推出磁盘镜像，从「应用程序」启动。升级时先彻底退出旧版，再替换应用。
-3. 社区构建未经 Apple 公证。若系统提示无法验证开发者，请先核对下载来源，再按 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)操作。若提示文件损坏或含有恶意软件，请停止安装并核对文件。
-4. 读取外接硬盘或网络卷时，只需授权访问你选定的音乐目录。重新连接硬盘后若曲库为空，请先确认挂载位置。
+这个版本尚未经过 Apple 公证。确认下载来源后，在终端运行以下两行，尝试打开知音并进入「隐私与安全性」。
 
-### Windows
-
-1. 将 EXE 保存到本机可写目录，双击运行。首次启动需要解包并创建快捷方式，请稍候。手动安装只需 EXE，发布页的同名 ZIP 供更新程序使用。
-2. 无法打开内置窗口时，程序可能改用浏览器。此时请保留本地服务窗口，检查 [Microsoft Edge WebView2 运行环境](https://developer.microsoft.com/microsoft-edge/webview2/)是否可用。
-3. 启动失败可查看 `%USERPROFILE%\.attune\desktop-startup.log`。旧版若带有 `_internal` 目录，请保留整套文件，不要只移动 EXE。
-
-### Linux
-
-在有图形桌面的 x86_64 系统中，把压缩包放到可写目录，打开终端执行以下命令。
-
-```sh
-tar -xzf Attune-Linux-x86_64.tar.gz
-./Attune/Attune
+```bash
+open "/Applications/Attune.app"
+open "x-apple.systempreferences:com.apple.preference.security"
 ```
 
-保留解压后的整个目录。如果复制文件时丢失了执行权限，在相同目录运行 `chmod +x ./Attune/Attune`。启动失败时从终端查看错误。若提示缺少 `libEGL.so.1`、`libxcb-cursor.so.0` 或 `libpulse.so.0`，请通过发行版的软件管理器补齐相应的图形或音频库。Ubuntu 24.04 上对应的软件包为 `libegl1`、`libxcb-cursor0`、`libpulse0`。
+在「安全性」下找到 Attune，点「仍要打开」。如果系统提示含有恶意软件，或者文件校验不一致，请停止安装。[Apple 说明](https://support.apple.com/zh-cn/102445)
 
-### Android、iPhone 与 iPad
+</details>
 
-**Android** 可独立使用。在手机上打开 APK，按系统提示确认安装。若需允许安装此来源，请先核对文件来源，安装后可关闭该权限。首次开启悬浮歌词时再授予悬浮窗权限。若刚装好时推荐或搜索不出结果，可在「我的 → 设置 → 网络与自检」分别检查平台连接，再用「播放自检」检查本机解码。覆盖安装提示签名冲突时，先备份本机数据，确认原安装包来源，避免直接卸载。
+## 为什么叫知音
 
-**iPhone 和 iPad** 可用 Safari 访问电脑端。让两台设备连入同一个可信网络，在电脑左下角打开「设置 → 设备与云同步」，用手机访问页面上的局域网地址。使用期间请保持电脑端运行。连不上时，检查两端是否处于访客网络、是否开启了设备隔离，以及电脑是否允许局域网访问。详见[手机端指南](mobile/MOBILE_GUIDE.md)。
+「知音」取自伯牙和钟子期的故事。伯牙弹琴时，先想到高山，又想到流水。没等他开口，钟子期就从琴声里听出来了。
 
-### 第一次打开与后续更新
+图标里，音符的上半截画成了山，下面两笔是水，右上角是月亮。画的时候想到苏轼[《前赤壁赋》](https://zh.wikisource.org/zh-hans/前赤壁賦)里的这几句。
 
-- 已有音乐文件时，进入「已下载 → 存储位置」，选中音乐目录，选择「仅切换目录」。想先听在线歌单，可以从「我的歌单」旁的加号开始。
-- 安装版默认尝试续播。电脑在「设置 → 播放与曲库」、手机在「我的 → 设置 → 播放与下载」中可以关闭。浏览器可能需要先点一次播放。
-- 在「设置 → 快捷键与更新」可手动检查更新。自动检查发现新版本时，可选择更新、稍后处理或跳过该版本。更新失败可回到发布页手动下载。
-- 更换电脑或重装系统前，请备份主目录下的 `.attune` 以及另行指定的曲库目录。备份可能包含私人信息，请妥善保管。
+> 惟江上之清风，与山间之明月，耳得之而为声，目遇之而成色。
 
-[常见问题](docs/GUIDE.md#常见问题) · [源码运行](docs/GUIDE.md#从源码运行) · [版本记录](docs/RELEASE.md) · [反馈问题](https://github.com/FuerYang0624/Attune/issues)
+## 平时怎么用
+
+我的音乐有一部分放在硬盘里，歌单又分在几个平台。做这个播放器，最初就是想在电脑上打开一个软件，能把这些歌放在一起听。
+
+- **整理歌单**　选一个本地或 NAS 音乐目录。手里的公开歌单，复制链接就能批量导入。导入的是曲目列表，能否播放取决于来源和账号权限。
+- **找歌和选版本**　一次搜索可以看多个平台的结果。对照专辑、歌手和时长选录音室版或现场版，播放时能看实际拿到的音频规格。
+- **看歌词、写评论**　桌面歌词能拖到屏幕边缘，重开后还在原位。随笔可以记到某一秒，自己写的和赞过的都在「我的评论」里。
+- **手机接着听**　电脑和手机连同一个 Wi-Fi，扫码同步歌单、收藏和播放记录。手机播放页左滑看歌词，再滑看评论，右滑逐页返回。
+
+[4.0 更新内容](docs/RELEASE.md) · [常见问题](docs/GUIDE.md#常见问题) · [从源码运行](docs/GUIDE.md#从源码运行)
 
 ## 使用与权利声明
 
-**项目与内容归属**　知音是独立开发的个人音乐播放器，与所列音乐服务无隶属、授权代理或联合运营关系。项目不提供自有在线曲库，也不随安装包分发商业歌曲。第三方名称和标识用于辨明来源，相关商标、音乐、歌词、封面、评论等权利归各自权利人。软件许可不赋予用户对第三方内容的使用权。
+知音是独立播放器，不提供在线曲库。音乐、歌词、封面和评论等权利归各自权利人。请只使用有权访问的内容，遵守来源平台的条款，勿绕过付费或地区限制。
 
-**使用范围**　请仅处理本人有权访问和使用的内容，遵守所在地区的法律及相应服务条款。付费、地域、账号和其他授权限制仍然适用。请勿绕过访问限制，或未经许可批量抓取、传播、转售、公开播放或提供商业服务。项目中的第三方接口仅供个人非商业学习与测试。按本项目约定，测试产生的临时音频和缓存请在 24 小时内删除。该约定不构成任何版权许可。
-
-**数据与隐私**　本地播放无需注册知音账号。使用在线搜索、播放、图库或更新检查时，客户端或本地服务会向相应服务商发出请求。可选的云同步会将所选数据传至你配置的服务。桌面安装版支持局域网访问，请仅在可信网络使用，不要将服务端口暴露到公网。请保管好同步地址、配对信息、Cookie、令牌和本地备份。
-
-**可用性与反馈**　在线结果、曲目匹配、实际音质和服务可用性受来源、账号权限与网络影响。迁移曲库、覆盖安装或合并数据前请先备份。软件按 [MIT 许可](LICENSE)的条件提供。若认为项目涉及侵权，请通过 [Issues](https://github.com/FuerYang0624/Attune/issues) 提供相关页面、内容标识、权利说明和可联系的方式，以便维护者核实处理。请勿公开身份证明、登录凭据或私人文件。
-
-由 **Fuer Yang** 设计与维护。主体代码采用 [MIT 许可](LICENSE)。检索依赖 [musicdl](https://github.com/CharlesPikachu/musicdl) 适用 [PolyForm Noncommercial 1.0.0](attune/web/vendor/musicdl.LICENSE.txt)，使用和分发时须另行遵守其非商业许可条件。其他组件与素材见[第三方声明](THIRD_PARTY_NOTICES.md)。
+项目代码采用 [MIT 许可](LICENSE)。检索组件 [musicdl](attune/web/vendor/musicdl.LICENSE.txt) 另有非商业许可。详见[使用范围、隐私和侵权反馈](docs/NOTICE.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。

@@ -20,25 +20,33 @@ DMG = 'Attune-macOS-arm64.dmg'
 REPO = 'FuerYang0624/Attune'
 
 
-def release_digest(version):
+class DigestUnavailable(ValueError):
+    """No digest was supplied. A conflicting release is a separate hard error."""
+
+
+def release_digest(version, filename=DMG):
     """Never take a signing decision from a mirror, the UI or a manifest."""
     if not re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', version):
         raise ValueError('更新版本号无效')
+    if filename not in (DMG, 'Attune-Windows-x64.zip', 'Attune-Linux-x86_64.tar.gz'):
+        raise ValueError('无效的更新包名称')
     tag = f'v{version}'
     response = requests.get(f'https://api.github.com/repos/{REPO}/releases/tags/{tag}',
                             headers={'Accept': 'application/vnd.github+json'},
-                            allow_redirects=False, timeout=(8, 20))
+                            allow_redirects=False, timeout=(3, 5))
     if response.status_code != 200:
-        raise ValueError('无法从 GitHub 核对更新包，请稍后重试')
+        raise DigestUnavailable('无法从 GitHub 核对更新包，请稍后重试')
     data = response.json()
     if data.get('tag_name') != tag or data.get('draft') or data.get('prerelease'):
         raise ValueError('未找到对应的正式版本')
-    assets = [a for a in data.get('assets', []) if a.get('name') == DMG]
-    url = f'https://github.com/{REPO}/releases/download/{tag}/{DMG}'
+    assets = [a for a in data.get('assets', []) if a.get('name') == filename]
+    url = f'https://github.com/{REPO}/releases/download/{tag}/{filename}'
     if (len(assets) != 1 or assets[0].get('state') != 'uploaded'
             or assets[0].get('browser_download_url') != url):
         raise ValueError('GitHub 发布文件与更新版本不符')
     digest = assets[0].get('digest') or ''
+    if not digest:
+        raise DigestUnavailable('GitHub 未提供有效的文件摘要')
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
         raise ValueError('GitHub 未提供有效的文件摘要')
     return digest[7:]

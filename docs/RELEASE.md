@@ -1,33 +1,15 @@
-## 知音 3.6.15 · 让切歌更连贯
+## 知音 4.0.0
 
-### 播放与预读
+[Mac · Apple 芯片](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-macOS-arm64.dmg)　[Windows x64](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Windows-x64.exe)　[Android](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Android.apk)　[Linux x86_64](https://github.com/FuerYang0624/Attune/releases/download/v4.0.0/Attune-Linux-x86_64.tar.gz)
 
-- Android 会按实际播放顺序提前准备后五首，支持分段读取且允许缓存的音源每首最多预读开头 3 MiB。当前歌曲缓冲时优先保障播放。可在「我的 → 设置 → 网络与自检」查看预读情况。
-- 桌面提前准备后四首的播放地址，并让播放器提前缓冲其中最近两首。优先加载歌曲和歌词，评论随后补齐。换音质或更换播放队列时重新核对缓存。
-- 保留原声播放、音质选择和实际音频规格对照。切歌等待时间仍取决于音源、连接状况和预读进度。
+[下载慢？查看备用链接和 Mac 首次打开方法](https://github.com/FuerYang0624/Attune/blob/v4.0.0/README.md#安装与升级)
 
-### 手机操作
+- Android 提前准备后五首歌。音源支持分段缓存时，每首最多预读开头 3 MiB。桌面版提前解析后四首的地址，并缓冲其中最近两首。歌曲和歌词优先，评论随后加载。
+- 手机左滑依次看歌词、评论，右滑逐页返回。上下滑唱片切歌，点底部「发现」看推荐。设置改为六个入口，在「网络与自检」可以查看预读状态。
+- 桌面歌词可以拖到屏幕边缘或部分移出屏幕，重启后保留位置。侧栏和主播放器共用歌词版本和时间偏移。
+- 移除了人声和清晰增强，保留音质选择、音频规格和桌面均衡器。
+- 从本版开始，应用内更新增加备用下载线路和安装包校验。
 
-- 向左滑依次进入歌词、评论，向右滑逐级回到播放页。点底部「发现」浏览推荐，横滑不会误切到发现页。
-- 设置改为六个入口。播放与下载、桌面歌词、网络与自检、外观与图标、多端同步、更新与关于分别打开，常用状态在目录中直接显示。
-- Android 的图标选择同步到系统桌面。部分启动器会稍后刷新。
+Android 旧正式版可直接升级。「知音测试」与正式版的数据相互独立。Mac 需要 Apple 芯片和 macOS 15 或更新版本。
 
-### 桌面歌词
-
-- 解锁后可自由拖到屏幕边缘和角落，或把一部分留在屏幕外。松手后记住位置，重启时恢复。需要找回窗口时可在「偏好设置 → 桌面歌词」中点「重置位置」。
-- 侧栏与播放页共用歌词选择和时间偏移。切换录音版本后重新匹配歌词，保留手动选择。
-
-### 选择安装包
-
-请先备份曲库和个人数据。升级桌面版前请完全退出旧版。展开下方 **Assets**，选择对应系统的文件。
-
-| 系统 | 安装方法 |
-| --- | --- |
-| macOS · Apple 芯片 | 打开 `Attune-macOS-arm64.dmg`，将 Attune 拖入「应用程序」后启动。社区构建未经 Apple 公证，遇到验证提示请先确认来源并参阅 [Apple 说明](https://support.apple.com/zh-cn/102445)。 |
-| Windows x64 | 双击 `Attune-Windows-x64.exe`，等待首次解包。ZIP 用于程序内更新，手动安装只需 EXE。 |
-| Linux x86_64 | 解压 `Attune-Linux-x86_64.tar.gz`，保留整个目录，在解压位置执行 `./Attune/Attune`。 |
-| Android | 在手机上打开 `Attune-Android.apk`。如提示签名不同，请先备份并核对旧版来源，避免直接卸载。 |
-
-iPhone 和 iPad 可在同一可信网络下使用 Safari 访问电脑端「设置 → 设备与云同步」中的局域网地址。本次未提供独立 iOS 安装包。
-
-[详细安装说明](https://github.com/FuerYang0624/Attune/blob/v3.6.15/README.md#安装与升级) · [使用手册与排障](https://github.com/FuerYang0624/Attune/blob/v3.6.15/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v3.6.15/mobile/MOBILE_GUIDE.md) · [使用与权利声明](https://github.com/FuerYang0624/Attune/blob/v3.6.15/README.md#使用与权利声明)
+[使用手册](https://github.com/FuerYang0624/Attune/blob/v4.0.0/docs/GUIDE.md) · [手机端指南](https://github.com/FuerYang0624/Attune/blob/v4.0.0/mobile/MOBILE_GUIDE.md) · [使用声明](https://github.com/FuerYang0624/Attune/blob/v4.0.0/README.md#使用与权利声明)

@@ -1,7 +1,7 @@
 'use strict';
 
 /* ==========================================================================
-   Attune · 知音 Mobile Controller v3.6.15
+   Attune · 知音 Mobile Controller v4.0.0
    - 3-Entry Architecture: 发现 · [Immersive Vertical-Swipe Player] · 我的
    - Full-Screen Progressive Karaoke Lyrics & Full-Screen Hot Comments
    - Dual-Scope Search (Songs + Playlist Plaza) + Outside Camera QR Scanner
@@ -23,7 +23,7 @@ try {
   }
 } catch {}
 
-let APP_VERSION = '3.6.15';
+let APP_VERSION = '4.0.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s || '')
@@ -5096,6 +5096,7 @@ function openExternal(url) {
 
 if (Native && typeof Native.addListener === 'function') {
   Native.addListener('apkDownloadProgress', (ev) => {
+    if (!apkUpdating) return;
     const pct = Number(ev && ev.percent) || 0;
     const dlMb = ev && ev.downloadedMb ? `${ev.downloadedMb}` : '';
     const totMb = ev && ev.totalMb ? `/${ev.totalMb} MB` : (dlMb ? ' MB' : '');
@@ -5120,6 +5121,9 @@ async function startAndroidInAppUpdate() {
   const isAndroidNative = /android/i.test(navigator.userAgent || '') && Native && typeof Native.installApkUpdate === 'function';
   if (!isAndroidNative) { openExternal(urls[0]); return; }
   apkUpdating = true;
+  const requestedVersion = latestUpdateVer;
+  let failure = '';
+  $('#mobUpdateGoBtn').onclick = startAndroidInAppUpdate;
   $('#mobUpdateBanner').hidden=false;
   $('#mobUpdateTitle').textContent='正在更新至 v'+latestUpdateVer;
   $('#mobUpdateDesc').textContent='正在准备安装包…';
@@ -5128,24 +5132,35 @@ async function startAndroidInAppUpdate() {
   if ($('#mobUpdateProgWrap')) $('#mobUpdateProgWrap').hidden = false;
   toast('开始应用内下载新版安装包…');
   try {
-    const res = await Native.installApkUpdate({ urls, version: latestUpdateVer || 'latest' });
+    const res = await Native.installApkUpdate({ urls, version: requestedVersion });
     if (res && res.ok) {
+      $('#mobUpdateStatus').textContent='已调起系统安装器';
       toast('已调起系统安装器');
     } else if (res && res.needInstallPermission) {
       const msg = '请开启「允许安装未知应用」后返回再点一次「立即安装」';
       if ($('#mobUpdateStatus')) $('#mobUpdateStatus').textContent = msg;
       toast(msg);
     } else {
-      openExternal(urls[0]);
+      failure = String(res?.error || '安装包下载失败，请稍后重试').slice(0, 80);
     }
   } catch {
-    openExternal(urls[0]);
+    failure = '暂时无法更新，请稍后重试';
   } finally {
     apkUpdating = false;
-    $('#mobUpdateBanner').hidden=true;
+    $('#mobUpdateBanner').hidden=!failure;
     $('#mobUpdateProgWrap').hidden=true;
     if ($('#mobUpdateGoBtn')) { $('#mobUpdateGoBtn').disabled = false; $('#mobUpdateGoBtn').textContent = '立即更新'; }
-    if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').disabled = false; $('#mobInstallUpdateBtn').textContent = '立即安装'; }
+    if ($('#mobInstallUpdateBtn')) { $('#mobInstallUpdateBtn').disabled = false; $('#mobInstallUpdateBtn').textContent = failure ? '重试' : '立即安装'; }
+    if (failure) {
+      $('#mobUpdateTitle').textContent='未能更新至 v'+requestedVersion;
+      $('#mobUpdateDesc').textContent=failure;
+      $('#mobUpdateStatus').textContent=failure;
+      $('#mobUpdateGoBtn').textContent='官方发布页';
+      $('#mobUpdateGoBtn').onclick=()=>{
+        $('#mobUpdateBanner').hidden=true;
+        openExternal(AttuneUpdates.release(requestedVersion));
+      };
+    }
   }
 }
 
@@ -5156,6 +5171,7 @@ const mobileUpdates=AttuneUpdates.create({
     const info=await E.checkAppUpdate(APP_VERSION);
     if (!info?.ok || (info.hasUpdate && !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(info.latestVersion))) return null;
     const current=APP_VERSION, version=info.latestVersion;
+    if (!info.hasUpdate || version!==latestUpdateVer) $('#mobUpdateBanner').hidden=true;
     const status=$('#mobUpdateStatus'), button=$('#mobInstallUpdateBtn');
     button.hidden=!info.hasUpdate;
     if (!info.hasUpdate) {

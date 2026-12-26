@@ -870,17 +870,6 @@ public class AttuneNativePlugin extends Plugin {
         call.resolve();
     }
 
-    private boolean isValidApkFile(File f) {
-        if (f == null || !f.isFile() || f.length() < 1024 * 1024) return false;
-        try (FileInputStream fis = new FileInputStream(f)) {
-            byte[] head = new byte[4];
-            if (fis.read(head) != 4) return false;
-            return head[0] == 0x50 && head[1] == 0x4B && head[2] == 0x03 && head[3] == 0x04;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
     private void emitApkProgress(int percent, double dlMb, double totalMb, int mirrorIdx, String stage) {
         JSObject ev = new JSObject();
         ev.put("percent", percent);
@@ -893,131 +882,18 @@ public class AttuneNativePlugin extends Plugin {
 
     @PluginMethod
     public void installApkUpdate(PluginCall call) {
-        final String version = call.getString("version", "latest").replaceAll("[^0-9A-Za-z._-]", "");
-        final List<String> candidates = new ArrayList<>();
-        JSArray arr = call.getArray("urls");
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                try {
-                    String u = arr.getString(i);
-                    if (!TextUtils.isEmpty(u) && u.startsWith("http")) candidates.add(u);
-                } catch (Exception ignored) {}
-            }
-        }
-        String singleUrl = call.getString("url", "");
-        if (!TextUtils.isEmpty(singleUrl) && singleUrl.startsWith("http") && !candidates.contains(singleUrl)) {
-            candidates.add(singleUrl);
-        }
-        if (candidates.isEmpty()) {
-            JSObject ret = new JSObject();
-            ret.put("ok", false);
-            ret.put("error", "缺少安装包下载地址");
-            call.resolve(ret);
-            return;
-        }
-
+        final String version = call.getString("version", "");
         final Context ctx = getContext().getApplicationContext();
         IO_POOL.execute(() -> {
-            File dlDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-            if (dlDir == null) dlDir = ctx.getCacheDir();
-            if (!dlDir.exists()) dlDir.mkdirs();
-
-            File finalApk = new File(dlDir, "Attune-Update-" + version + ".apk");
-            File tmpApk = new File(dlDir, "Attune-Update-" + version + ".apk.part");
-
-            if (!isValidApkFile(finalApk)) {
-                boolean downloaded = false;
-                String lastErr = "下载失败";
-                for (int idx = 0; idx < candidates.size(); idx++) {
-                    String startUrl = candidates.get(idx);
-                    HttpURLConnection conn = null;
-                    try {
-                        emitApkProgress(1, 0, 0, idx, "connecting");
-                        String currentUrl = startUrl;
-                        int code = 0;
-                        for (int hops = 0; hops < 8; hops++) {
-                            if (conn != null) conn.disconnect();
-                            URL u = new URL(currentUrl);
-                            conn = (HttpURLConnection) u.openConnection();
-                            conn.setConnectTimeout(12000);
-                            conn.setReadTimeout(25000);
-                            conn.setInstanceFollowRedirects(false);
-                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36");
-                            code = conn.getResponseCode();
-                            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                                String loc = conn.getHeaderField("Location");
-                                if (TextUtils.isEmpty(loc)) break;
-                                currentUrl = new URL(u, loc).toString();
-                                continue;
-                            }
-                            break;
-                        }
-                        if (conn == null || code < 200 || code >= 300) {
-                            lastErr = "HTTP " + code;
-                            continue;
-                        }
-                        long totalBytes = AttuneAudioClient.contentLength(conn);
-                        InputStream in = conn.getInputStream();
-                        byte[] buf = new byte[32768];
-                        int firstRead = in.read(buf);
-                        // Verify ZIP/APK header PK\x03\x04 before writing (rejects HTML mirror error pages immediately!)
-                        if (firstRead < 4 || buf[0] != 0x50 || buf[1] != 0x4B || buf[2] != 0x03 || buf[3] != 0x04) {
-                            in.close();
-                            lastErr = "镜像返回非 APK 内容，切换下一线路";
-                            continue;
-                        }
-                        long got = 0;
-                        int lastPct = 0;
-                        try (FileOutputStream fos = new FileOutputStream(tmpApk)) {
-                            fos.write(buf, 0, firstRead);
-                            got += firstRead;
-                            int n;
-                            while ((n = in.read(buf)) > 0) {
-                                fos.write(buf, 0, n);
-                                got += n;
-                                int pct = totalBytes > 0
-                                    ? (int) Math.min(99, Math.max(2, (got * 100L) / totalBytes))
-                                    : (int) Math.min(95, 5 + (got / 131072L));
-                                if (pct - lastPct >= 2 || pct >= 99) {
-                                    lastPct = pct;
-                                    emitApkProgress(pct, got / 1048576.0, Math.max(0, totalBytes) / 1048576.0, idx, "downloading");
-                                }
-                            }
-                        }
-                        in.close();
-                        if (isValidApkFile(tmpApk)) {
-                            if (finalApk.exists()) finalApk.delete();
-                            if (!tmpApk.renameTo(finalApk)) {
-                                // Fallback copy if rename fails across mounts
-                                try (FileInputStream fi = new FileInputStream(tmpApk); FileOutputStream fo = new FileOutputStream(finalApk)) {
-                                    int r;
-                                    while ((r = fi.read(buf)) > 0) fo.write(buf, 0, r);
-                                }
-                                tmpApk.delete();
-                            }
-                            downloaded = true;
-                            emitApkProgress(100, finalApk.length() / 1048576.0, finalApk.length() / 1048576.0, idx, "ready");
-                            break;
-                        } else {
-                            tmpApk.delete();
-                            lastErr = "下载文件不完整";
-                        }
-                    } catch (Exception ex) {
-                        tmpApk.delete();
-                        lastErr = String.valueOf(ex.getMessage());
-                    } finally {
-                        if (conn != null) conn.disconnect();
-                    }
-                }
-                if (!downloaded) {
-                    JSObject ret = new JSObject();
-                    ret.put("ok", false);
-                    ret.put("error", "所有下载线路均失败：" + lastErr);
-                    call.resolve(ret);
-                    return;
-                }
-            } else {
-                emitApkProgress(100, finalApk.length() / 1048576.0, finalApk.length() / 1048576.0, 0, "ready");
+            final File finalApk;
+            try {
+                finalApk = ApkUpdater.fetch(ctx, version, this::emitApkProgress);
+            } catch (Exception failure) {
+                JSObject ret = new JSObject();
+                ret.put("ok", false);
+                ret.put("error", failure instanceof IOException ? failure.getMessage() : "更新安装包校验失败");
+                call.resolve(ret);
+                return;
             }
 
             // On Android 8+, ensure "Install unknown apps" permission is granted for Attune
@@ -1105,12 +981,12 @@ public class AttuneNativePlugin extends Plugin {
         ret.put("ok", true);
         try {
             PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "3.6.15");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "4.0.0");
             long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pInfo.getLongVersionCode() : pInfo.versionCode;
             ret.put("versionCode", vc);
         } catch (Exception e) {
-            ret.put("versionName", "3.6.15");
-            ret.put("versionCode", 30615);
+            ret.put("versionName", "4.0.0");
+            ret.put("versionCode", 40000);
         }
         List<LanIfInfo> ifs = detectActiveLanInterfaces();
         if (!ifs.isEmpty()) {
@@ -1132,7 +1008,7 @@ public class AttuneNativePlugin extends Plugin {
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "AttuneAndroid/3.6.15");
+            conn.setRequestProperty("User-Agent", "AttuneAndroid/4.0.0");
             if ("POST".equalsIgnoreCase(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

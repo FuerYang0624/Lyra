@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "attune-music"
-version = "3.6.15"
+version = "4.0.0"
 description = "Attune (知音) — Attune: music that understands you. Cross-platform poetic Hi-Fi music player with minimalist mountain-stream craft, multi-source lossless streaming, borderless Karaoke desktop lyrics, and cross-device sync."
 readme = "README.md"
 license = { text = "MIT" }

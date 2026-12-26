@@ -3455,7 +3455,7 @@ def _install_macos_release(urls, version):
     digest = signing.release_digest(version)
     with tempfile.TemporaryDirectory(prefix='attune-dmg-') as download:
         dmg = Path(download) / signing.DMG
-        ok, error = _download_update_archive(urls, dmg, version)
+        ok, error = _download_update_archive(urls, dmg, version, mac_digest=digest)
         if not ok:
             raise ValueError(f'自动下载失败（{error}）')
         _set_update_job('installing', 83, '正在比对 GitHub 安装包摘要…')
@@ -3502,36 +3502,133 @@ def _run_macos_self_update(urls, version):
         _set_update_job('error', 0, f'更新过程出错：{str(e)[:90]}')
 
 
-def _download_update_archive(urls, dest_path, version):
-    """Shared resilient multi-mirror downloader with live progress for macOS / Windows / Linux auto-update."""
+def _update_stream(url, probe=False):
+    """Only follow HTTPS redirects to GitHub release storage or the same mirror."""
+    from urllib.parse import urljoin
+    allowed = {'release-assets.githubusercontent.com', 'objects.githubusercontent.com',
+               'github-releases.githubusercontent.com'}
+    origin = urlparse(url).netloc
+    if origin in ('gh-proxy.com', 'ghfast.top'):
+        allowed.add(origin)
+    headers = {'User-Agent': 'Attune-Updater/4', 'Accept-Encoding': 'identity'}
+    if probe:
+        headers['Range'] = 'bytes=0-32767'
+    for _ in range(4):
+        response = requests.get(url, headers=headers, stream=True, allow_redirects=False,
+                                timeout=(1.5, 2) if probe else (5, 12))
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        with response:
+            target = urljoin(url, response.headers.get('Location', ''))
+            parsed = urlparse(target)
+            if parsed.scheme != 'https' or parsed.netloc not in allowed:
+                raise ValueError('已拦截非发布站点的跳转')
+            url = target
+    raise ValueError('更新地址重定向次数过多')
+
+
+def _probe_update_route(url):
+    try:
+        with _update_stream(url, probe=True) as response:
+            if response.status_code not in (200, 206):
+                return False
+            if response.status_code == 206 and not response.headers.get('Content-Range', '').startswith('bytes 0-'):
+                return False
+            if 'text/' in response.headers.get('Content-Type', '').lower():
+                return False
+            # A range-ignoring endpoint must not turn this into three full downloads.
+            block = next(response.iter_content(chunk_size=32768), b'')
+            return len(block) == 32768 and not block.lstrip().startswith(b'<')
+    except (requests.RequestException, OSError, ValueError):
+        return False
+
+
+def _prioritize_update_route(routes):
+    from concurrent.futures import TimeoutError as ProbeTimeout
+    pool = ThreadPoolExecutor(max_workers=len(routes), thread_name_prefix='update-probe')
+    try:
+        futures = {pool.submit(_probe_update_route, url): url for url in routes}
+        for done in as_completed(futures, timeout=2.5):
+            if done.result():
+                routes.insert(0, routes.pop(routes.index(futures[done])))
+                break
+    except ProbeTimeout:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _download_update_archive(urls, dest_path, version, *, mac_digest=None):
+    """Derive routes locally. Mirror bytes are never accepted without the exact GitHub digest."""
+    from attune import macos_signing as signing
+    from pathlib import Path
+
+    if (not re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', version)
+            or _parse_ver_tuple(version) <= _parse_ver_tuple(__version__)):
+        return False, '无效的更新版本'
+    filename = (signing.DMG if sys.platform == 'darwin' else
+                'Attune-Windows-x64.zip' if sys.platform.startswith('win') else 'Attune-Linux-x86_64.tar.gz')
+    direct = f'https://github.com/{signing.REPO}/releases/download/v{version}/{filename}'
+    routes = [direct, f'https://gh-proxy.com/{direct}', f'https://ghfast.top/{direct}']
+    if not urls or any(url not in routes for url in urls):
+        return False, '无效的更新包地址'
+    try:
+        digest = (mac_digest if filename == signing.DMG and mac_digest is not None
+                  else signing.release_digest(version, filename))
+        if not digest or not re.fullmatch('[0-9a-f]{64}', digest):
+            return False, '无法核对更新包摘要'
+    except (requests.RequestException, signing.DigestUnavailable):
+        if filename == signing.DMG:
+            return False, '无法从 GitHub 核对 Mac 安装包摘要'
+        # Without a trusted hash Windows/Linux keep their official-only download path.
+        digest = None
+        routes = [direct]
+    except ValueError as exc:
+        return False, str(exc)
+    if digest:
+        _set_update_job('downloading', 4, '正在测试下载线路…')
+        _prioritize_update_route(routes)
+    partial = Path(str(dest_path) + '.part')
     last_err = '下载通道不可达'
-    for idx, url in enumerate(urls):
+    for idx, url in enumerate(routes, 1):
         try:
-            _set_update_job('downloading', 5, f'正在下载 Attune v{version}（线路 {idx + 1}/{len(urls)}）…')
-            with requests.get(url, headers={'User-Agent': 'Attune-Updater/2.7'}, stream=True, timeout=(10, 150), allow_redirects=True) as r:
-                if r.status_code != 200:
-                    last_err = f'HTTP {r.status_code}'
+            _set_update_job('downloading', 5, f'正在下载 Attune v{version}（线路 {idx}/{len(routes)}）…')
+            with _update_stream(url) as response:
+                if response.status_code != 200:
+                    last_err = f'HTTP {response.status_code}'
                     continue
-                total = int(r.headers.get('Content-Length') or 0)
+                total = int(response.headers.get('Content-Length') or 0)
+                if 'text/' in response.headers.get('Content-Type', '').lower() or not 0 <= total <= 2**31:
+                    raise ValueError('更新线路返回了无效内容')
                 got = 0
-                with open(dest_path, 'wb') as f:
-                    for chunk in r.iter_content(chunk_size=131072):
+                checksum = hashlib.sha256()
+                with partial.open('wb') as output:
+                    for chunk in response.iter_content(chunk_size=131072):
                         if not chunk:
                             continue
-                        f.write(chunk)
+                        if got + len(chunk) > 2**31 or (not got and chunk.lstrip().startswith(b'<')):
+                            raise ValueError('更新线路返回了无效内容')
+                        output.write(chunk)
+                        checksum.update(chunk)
                         got += len(chunk)
                         if total > 0:
-                            pct = 5 + int((got / total) * 75)
-                            mb_got = got / (1024 * 1024)
-                            mb_tot = total / (1024 * 1024)
-                            _set_update_job('downloading', pct, f'正在下载 v{version} · {mb_got:.1f} / {mb_tot:.1f} MB')
-                if got < 80_000:
-                    last_err = '安装包文件过小'
-                    continue
+                            pct = 5 + min(75, int((got / total) * 75))
+                            _set_update_job('downloading', pct,
+                                f'正在下载 v{version} · {got / 1048576:.1f} / {total / 1048576:.1f} MB')
+                if got < 80000 or (total and total != got):
+                    raise ValueError('安装包大小异常')
+                if digest and checksum.hexdigest() != digest:
+                    raise ValueError('更新包与 GitHub 官方摘要不符')
+                os.replace(partial, dest_path)
                 return True, ''
-        except Exception as e:
-            last_err = str(e)[:80]
-            continue
+        except requests.RequestException:
+            last_err = '下载连接超时或中断'
+        except ValueError as exc:
+            last_err = str(exc)[:80]
+        except OSError:
+            return False, '无法写入更新包，请检查磁盘空间及权限'
+        finally:
+            partial.unlink(missing_ok=True)
     return False, last_err
 
 
@@ -3675,7 +3772,7 @@ def api_install_update():
     urls = body.get('urls') or []
     fname = 'Attune-macOS-arm64.dmg' if plat == 'darwin' else ('Attune-Windows-x64.zip' if plat.startswith('win') else 'Attune-Linux-x86_64.tar.gz')
     direct = f'https://github.com/FuerYang0624/Attune/releases/download/v{version}/{fname}'
-    # Windows installs a directly executable file. Only accept the official release.
+    # Windows callers may only submit the official ZIP. The backend controls verified mirrors.
     allowed = [direct] if plat.startswith('win') else [direct, f'https://gh-proxy.com/{direct}', f'https://ghfast.top/{direct}']
     safe_urls = [u for u in urls if u in allowed] if isinstance(urls, list) and urls else allowed
     if not safe_urls:

@@ -105,6 +105,25 @@ async function run(browser,platform) {
     else check(installs[0].version==='8.1.5','chosen version');
     if (platform==='android') check(installs[0].urls[0].endsWith('/v8.1.5/Attune-Android.apk'),'official Android package');
   },platform);
+  if (platform==='android') await page.evaluate(async ()=>{
+    const banner=$('#mobUpdateBanner'), button=$('#mobUpdateGoBtn');
+    const install=Native.installApkUpdate;
+    Native.installApkUpdate=async()=>({ok:false,error:'安装包签名或版本校验失败'});
+    await startAndroidInAppUpdate();
+    check(installs.length===1 && !banner.hidden && !button.disabled,'no automatic redirect on rejected APK');
+    check($('#mobUpdateDesc').textContent.includes('签名') && $('#mobInstallUpdateBtn').textContent==='重试','validation and retry');
+    button.click();
+    check(installs.length===2 && installs[1]==='https://github.com/FuerYang0624/Attune/releases/tag/v8.1.5','manual official release link');
+    Native.installApkUpdate=async()=>{throw new Error('offline')};
+    await startAndroidInAppUpdate();
+    check(installs.length===2 && !banner.hidden,'no automatic redirect on native failure');
+    Native.installApkUpdate=async()=>({ok:false,needInstallPermission:true});
+    await startAndroidInAppUpdate();
+    check(installs.length===2 && banner.hidden && $('#mobUpdateStatus').textContent.includes('允许安装'),'permission retry');
+    Native.installApkUpdate=install;
+    await startAndroidInAppUpdate();
+    check(installs.length===3 && banner.hidden && !apkUpdating,'retry succeeds');
+  });
   if (platform==='linux') {
     await page.clock.fastForward(1000);
     await page.evaluate(()=>{

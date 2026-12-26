@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [版本记录](RELEASE.md) · [手机端指南](../mobile/MOBILE_GUIDE.md) · [English](GUIDE_EN.md)
 
-本手册适用于 **Attune 3.6.15**。安装包与首次启动说明见[项目首页](../README.md)。
+本手册适用于 **Attune 4.0.0**。安装包与首次启动说明见[项目首页](../README.md)。
 
 ## 从自己的曲库开始
 
